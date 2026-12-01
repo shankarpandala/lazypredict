@@ -102,17 +102,18 @@ def _seasonal_period_of(x: np.ndarray, max_period: int) -> Optional[int]:
     """Seasonal period of the centred, trend-free series *x*, or None."""
     n = len(x)
     max_lag = min(max_period, n // _SEASONAL_MIN_CYCLES)
-    if max_lag < 3:
+    if max_lag < 2:
         return None
-    acf = np.array([np.dot(x[lag:], x[:-lag]) for lag in range(1, max_lag + 1)]) / np.dot(x, x)
+    # Compute one extra lag so lag == max_lag can still be tested as a local peak.
+    acf = np.array([np.dot(x[lag:], x[:-lag]) for lag in range(1, max_lag + 2)]) / np.dot(x, x)
     peaks = [
         i
-        for i in range(1, max_lag - 1)
+        for i in range(1, max_lag)
         if acf[i] > 0 and acf[i] > acf[i - 1] and acf[i] >= acf[i + 1]
     ]
     if not peaks:
         return None
-    nonpositive = np.flatnonzero(acf <= 0)
+    nonpositive = np.flatnonzero(acf[:max_lag] <= 0)
     short_term = acf[: nonpositive[0] if len(nonpositive) else max_lag]
     band = _SEASONAL_Z * np.sqrt((1.0 + 2.0 * np.sum(short_term ** 2)) / n)
 

@@ -77,3 +77,24 @@ def test_large_offsets_do_not_hide_seasonality(offset):
     t = np.arange(120)
     y = offset + 10 * np.sin(2 * np.pi * t / 12) + _rng(0).normal(0, 1, 120)
     assert detect_seasonal_period(y) == 12
+
+
+@pytest.mark.parametrize(
+    "n,period,max_period",
+    [
+        (36, 12, 365),
+        (21, 7, 365),
+        (120, 12, 12),
+        (20, 2, 2),
+    ],
+)
+def test_detects_period_at_max_lag_boundary(n, period, max_period):
+    t = np.arange(n)
+    y = 100.0 + np.where(t % period == period - 1, 40.0, 0.0)
+    assert detect_seasonal_period(y, max_period=max_period) == period
+
+
+def test_detects_daily_annual_spike_at_default_max_period():
+    t = np.arange(365 * 5)
+    y = 100.0 + np.where((t % 365) >= 334, 50.0, 0.0)
+    assert detect_seasonal_period(y) == 365

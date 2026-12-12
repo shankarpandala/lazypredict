@@ -235,6 +235,17 @@ class LazyClassifier(LazyEstimator):
         When True, enables GPU acceleration.
     tune : bool, optional (default=False)
         When True, tunes the top-k models after initial benchmarking.
+    tune_from: str or list of str, optional (default=None)
+        The basis for selecting top-k models for tuning. If None, default order of 
+        classifiers is used. Values could be one or a selection of ``'Accuracy'``, 
+        ``'Balanced Accuracy'``, ``'ROC AUC'``, ``'F1 Score'``, ``'Precision'``, 
+        ``'Recall'``, or any custom metrics passed to the ``custom_metric`` parameter.
+        For cross-validation metrics, append each value with ``' CV Mean'`` (e.g., 
+        ``'Accuracy CV Mean'``).
+    tune_for : str or None, optional (default=None)
+        Metric to optimize during tuning. If None, defaults to ``'balanced_accuracy'``. 
+        Values or written 
+        as sklearn metric names.
     tune_top_k : int, optional (default=5)
         Number of top models to tune.
     tune_trials : int, optional (default=50)
@@ -273,6 +284,8 @@ class LazyClassifier(LazyEstimator):
         progress_callback: Optional[Callable] = None,
         use_gpu: bool = False,
         tune: bool = False,
+        tune_from: Optional[Union[str, List]] = None,
+        tune_for: Optional[str] = None,
         tune_top_k: int = 5,
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
@@ -292,6 +305,8 @@ class LazyClassifier(LazyEstimator):
             progress_callback=progress_callback,
             use_gpu=use_gpu,
             tune=tune,
+            tune_from=tune_from,
+            tune_for=tune_for,
             tune_top_k=tune_top_k,
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
@@ -503,6 +518,15 @@ class LazyRegressor(LazyEstimator):
         When True, enables GPU acceleration. Falls back to CPU if CUDA is unavailable.
     tune : bool, optional (default=False)
         When True, tunes the top-k models after initial benchmarking.
+    tune_from: str, list, or None, optional (default=None)
+        Select top_k models based on this metric for tuning. If None, default order of 
+        regressors is used. Values could be one or a selection of ``'Adjusted R-Squared'``, 
+        ``'R-Squared'``, ``'RMSE'``, or any custom metrics passed to the ``custom_metric`` 
+        parameter. For cross-validation metrics, append each value with ``' CV Mean'`` 
+        (e.g., ``'RMSE CV Mean'``).
+    tune_for : str or None, optional (default=None)
+        Metric to optimize during tuning. If None, defaults to ``'r2'``. Values or written 
+        as sklearn metric names.
     tune_top_k : int, optional (default=5)
         Number of top models to tune.
     tune_trials : int, optional (default=50)
@@ -544,6 +568,8 @@ class LazyRegressor(LazyEstimator):
         progress_callback: Optional[Callable] = None,
         use_gpu: bool = False,
         tune: bool = False,
+        tune_from: Optional[Union[str, List]] = None,
+        tune_for: Optional[str] = None,
         tune_top_k: int = 5,
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
@@ -563,6 +589,8 @@ class LazyRegressor(LazyEstimator):
             progress_callback=progress_callback,
             use_gpu=use_gpu,
             tune=tune,
+            tune_from=tune_from,
+            tune_for=tune_for,
             tune_top_k=tune_top_k,
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,

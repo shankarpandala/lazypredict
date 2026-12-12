@@ -245,6 +245,8 @@ class LazyEstimator:
         use_gpu: bool = False,
         # Tuning parameters (Phase 2)
         tune: bool = False,
+        tune_from: Optional[Union[str, List[str]]] = None,
+        tune_for: Optional[str] = None,
         tune_top_k: int = 5,
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
@@ -278,6 +280,8 @@ class LazyEstimator:
         self.progress_callback = progress_callback
         self.use_gpu = use_gpu
         self.tune = tune
+        self.tune_from = tune_from
+        self.tune_for = tune_for
         self.tune_top_k = tune_top_k
         self.tune_trials = tune_trials
         self.tune_timeout = tune_timeout
@@ -545,7 +549,10 @@ class LazyEstimator:
         """
         from lazypredict.tuning import tune_top_k
 
-        scoring = self._tune_scoring()
+        if self.tune_from:
+            scores = scores.sort_values(self.tune_from, ascending=False)
+
+        scoring = self.tune_for or self._tune_scoring()
         logger.info(
             "Tuning top %d models with %s backend (%d trials each)...",
             self.tune_top_k, self.tune_backend, self.tune_trials,

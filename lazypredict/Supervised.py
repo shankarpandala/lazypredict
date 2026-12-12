@@ -10,7 +10,7 @@ perform best on a given dataset.
 import importlib.util
 import logging
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -48,7 +48,7 @@ from lazypredict.integrations.mlflow import (  # noqa: F401
     is_mlflow_tracking_enabled,
     setup_mlflow,
 )
-from lazypredict.metrics import adjusted_rsquared, metric_name
+from lazypredict.metrics import adjusted_rsquared
 from lazypredict.preprocessing import (  # noqa: F401
     CATEGORY_ENCODERS_AVAILABLE,
     build_preprocessor,
@@ -200,10 +200,15 @@ class LazyClassifier(LazyEstimator):
         Set to a positive number to enable progress bars and per-model metric output.
     ignore_warnings : bool, optional (default=True)
         When True, warnings and errors from individual models are suppressed.
-    custom_metric : callable or None, optional (default=None)
-        A function ``f(y_true, y_pred)`` used for additional evaluation.
+    custom_metric : callable, sequence of callables, or None, optional (default=None)
+        A function ``f(y_true, y_pred)`` used for additional evaluation. With
+        cross-validation enabled, its fold mean and standard deviation are
+        reported as ``<metric name> CV Mean`` and ``<metric name> CV Std``.
+        A sequence adds one holdout and CV result for each metric.
     predictions : bool, optional (default=False)
         When True, ``fit()`` returns a tuple of (scores, predictions_dataframe).
+    probas: bool, optional (default=False)
+        When True, ``fit()`` returns a tuple of (scores, predictions_dataframe, probas_dict).
     random_state : int, optional (default=42)
         Random seed passed to models that accept it.
     classifiers : list, str or ``"all"``, optional (default="all")
@@ -232,6 +237,17 @@ class LazyClassifier(LazyEstimator):
         When True, enables GPU acceleration.
     tune : bool, optional (default=False)
         When True, tunes the top-k models after initial benchmarking.
+    tune_from: str or list of str, optional (default=None)
+        The basis for selecting top-k models for tuning. If None, default order of 
+        classifiers is used. Values could be one or a selection of ``'Accuracy'``, 
+        ``'Balanced Accuracy'``, ``'ROC AUC'``, ``'F1 Score'``, ``'Precision'``, 
+        ``'Recall'``, or any custom metrics passed to the ``custom_metric`` parameter.
+        For cross-validation metrics, append each value with ``' CV Mean'`` (e.g., 
+        ``'Accuracy CV Mean'``).
+    tune_for : str or None, optional (default=None)
+        Metric to optimize during tuning. If None, defaults to ``'balanced_accuracy'``. 
+        Values or written 
+        as sklearn metric names.
     tune_top_k : int, optional (default=5)
         Number of top models to tune.
     tune_trials : int, optional (default=50)
@@ -258,8 +274,9 @@ class LazyClassifier(LazyEstimator):
         self,
         verbose: int = 0,
         ignore_warnings: bool = True,
-        custom_metric: Optional[Callable] = None,
+        custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
+        probas: bool = False,
         random_state: int = 42,
         classifiers: Union[str, List] = "all",
         cv: Optional[int] = None,
@@ -270,6 +287,8 @@ class LazyClassifier(LazyEstimator):
         progress_callback: Optional[Callable] = None,
         use_gpu: bool = False,
         tune: bool = False,
+        tune_from: Optional[Union[str, List]] = None,
+        tune_for: Optional[str] = None,
         tune_top_k: int = 5,
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
@@ -280,6 +299,7 @@ class LazyClassifier(LazyEstimator):
             ignore_warnings=ignore_warnings,
             custom_metric=custom_metric,
             predictions=predictions,
+            probas=probas,
             random_state=random_state,
             cv=cv,
             timeout=timeout,
@@ -289,6 +309,8 @@ class LazyClassifier(LazyEstimator):
             progress_callback=progress_callback,
             use_gpu=use_gpu,
             tune=tune,
+            tune_from=tune_from,
+            tune_for=tune_for,
             tune_top_k=tune_top_k,
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
@@ -325,7 +347,7 @@ class LazyClassifier(LazyEstimator):
     def _tune_scoring(self) -> str:
         return "balanced_accuracy"
 
-    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, str]]:
+    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, Any]]:
         scoring = {
             "accuracy": "accuracy",
             "balanced_accuracy": "balanced_accuracy",
@@ -353,7 +375,7 @@ class LazyClassifier(LazyEstimator):
             "F1 Score CV Mean", "F1 Score CV Std",
             "Precision CV Mean", "Precision CV Std",
             "Recall CV Mean", "Recall CV Std",
-        ]
+        ] + self._custom_cv_column_names()
 
     def _process_cv_results(
         self, cv_results: Dict[str, Any], X_train: pd.DataFrame
@@ -425,8 +447,9 @@ class LazyClassifier(LazyEstimator):
                 "Precision": r["precision"],
                 "Recall": r["recall"],
             }
-            if self.custom_metric is not None:
-                row[metric_name(self.custom_metric)] = r.get("custom_metric", np.nan)
+            for index, name in enumerate(self.custom_metric_names):
+                key = self._custom_metric_key(index)
+                row[name] = r.get(key, np.nan)
             # CV columns
             for col in self._cv_column_names():
                 if col in r:
@@ -464,8 +487,11 @@ class LazyRegressor(LazyEstimator):
         Set to a positive number to enable progress bars and per-model metric output.
     ignore_warnings : bool, optional (default=True)
         When True, warnings and errors from individual models are suppressed.
-    custom_metric : callable or None, optional (default=None)
-        A function ``f(y_true, y_pred)`` used for additional evaluation.
+    custom_metric : callable, sequence of callables, or None, optional (default=None)
+        A function ``f(y_true, y_pred)`` used for additional evaluation. With
+        cross-validation enabled, its fold mean and standard deviation are
+        reported as ``<metric name> CV Mean`` and ``<metric name> CV Std``.
+        A sequence adds one holdout and CV result for each metric.
     predictions : bool, optional (default=False)
         When True, ``fit()`` returns a tuple of (scores, predictions_dataframe).
     random_state : int, optional (default=42)
@@ -496,6 +522,15 @@ class LazyRegressor(LazyEstimator):
         When True, enables GPU acceleration. Falls back to CPU if CUDA is unavailable.
     tune : bool, optional (default=False)
         When True, tunes the top-k models after initial benchmarking.
+    tune_from: str, list, or None, optional (default=None)
+        Select top_k models based on this metric for tuning. If None, default order of 
+        regressors is used. Values could be one or a selection of ``'Adjusted R-Squared'``, 
+        ``'R-Squared'``, ``'RMSE'``, or any custom metrics passed to the ``custom_metric`` 
+        parameter. For cross-validation metrics, append each value with ``' CV Mean'`` 
+        (e.g., ``'RMSE CV Mean'``).
+    tune_for : str or None, optional (default=None)
+        Metric to optimize during tuning. If None, defaults to ``'r2'``. Values or written 
+        as sklearn metric names.
     tune_top_k : int, optional (default=5)
         Number of top models to tune.
     tune_trials : int, optional (default=50)
@@ -525,7 +560,7 @@ class LazyRegressor(LazyEstimator):
         self,
         verbose: int = 0,
         ignore_warnings: bool = True,
-        custom_metric: Optional[Callable] = None,
+        custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
         random_state: int = 42,
         regressors: Union[str, List] = "all",
@@ -537,6 +572,8 @@ class LazyRegressor(LazyEstimator):
         progress_callback: Optional[Callable] = None,
         use_gpu: bool = False,
         tune: bool = False,
+        tune_from: Optional[Union[str, List]] = None,
+        tune_for: Optional[str] = None,
         tune_top_k: int = 5,
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
@@ -556,6 +593,8 @@ class LazyRegressor(LazyEstimator):
             progress_callback=progress_callback,
             use_gpu=use_gpu,
             tune=tune,
+            tune_from=tune_from,
+            tune_for=tune_for,
             tune_top_k=tune_top_k,
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
@@ -572,7 +611,7 @@ class LazyRegressor(LazyEstimator):
     def _tune_scoring(self) -> str:
         return "r2"
 
-    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, str]]:
+    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, Any]]:
         return {
             "r2": "r2",
             "neg_mean_squared_error": "neg_mean_squared_error",
@@ -583,7 +622,7 @@ class LazyRegressor(LazyEstimator):
             "R-Squared CV Mean", "R-Squared CV Std",
             "Adjusted R-Squared CV Mean", "Adjusted R-Squared CV Std",
             "RMSE CV Mean", "RMSE CV Std",
-        ]
+        ] + self._custom_cv_column_names()
 
     def _process_cv_results(
         self, cv_results: Dict[str, Any], X_train: pd.DataFrame
@@ -634,8 +673,9 @@ class LazyRegressor(LazyEstimator):
             for col in self._cv_column_names():
                 if col in r:
                     row[col] = r[col]
-            if self.custom_metric is not None:
-                row[metric_name(self.custom_metric)] = r.get("custom_metric", np.nan)
+            for index, name in enumerate(self.custom_metric_names):
+                key = self._custom_metric_key(index)
+                row[name] = r.get(key, np.nan)
             row["Time Taken"] = r["time"]
             rows.append(row)
 

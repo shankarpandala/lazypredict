@@ -4,7 +4,7 @@ import difflib
 import logging
 import time
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -36,6 +36,25 @@ from lazypredict._optional import warn_if_broken
 
 logger = logging.getLogger("lazypredict")
 
+
+def _custom_metric_names(metrics: Sequence[Callable]) -> List[str]:
+    """Return unique output names for custom metrics."""
+    names = []
+    counts: Dict[str, int] = {}
+    used = set()
+    for metric in metrics:
+        base_name = metric_name(metric)
+        count = counts.get(base_name, 0) + 1
+        name = base_name if count == 1 else f"{base_name}_{count}"
+        while name in used:
+            count += 1
+            name = f"{base_name}_{count}"
+        counts[base_name] = count
+        names.append(name)
+        used.add(name)
+    return names
+
+
 # Detect Jupyter notebook environment for tqdm
 try:
     from IPython import get_ipython
@@ -59,7 +78,7 @@ def _validate_init_params(
     cv: Optional[int],
     timeout: Optional[Union[int, float]],
     categorical_encoder: str,
-    custom_metric: Optional[Callable],
+    custom_metric: Optional[Union[Callable, Sequence[Callable]]],
     n_jobs: Optional[int],
 ) -> None:
     """Validate constructor parameters shared by LazyClassifier and LazyRegressor."""
@@ -74,8 +93,21 @@ def _validate_init_params(
             f"categorical_encoder must be one of {VALID_ENCODERS!r}, "
             f"got {categorical_encoder!r}"
         )
-    if custom_metric is not None and not callable(custom_metric):
-        raise TypeError(f"custom_metric must be callable, got {type(custom_metric)}")
+    if custom_metric is not None:
+        metrics = [custom_metric] if callable(custom_metric) else custom_metric
+        if not isinstance(metrics, Sequence) or isinstance(metrics, (str, bytes)):
+            raise TypeError(
+                "custom_metric must be callable or a sequence of callables, "
+                f"got {type(custom_metric)}"
+            )
+        if not metrics:
+            raise ValueError("custom_metric must contain at least one callable")
+        for metric in metrics:
+            if not callable(metric):
+                raise TypeError(
+                    "custom_metric entries must be callable, "
+                    f"got {type(metric)}"
+                )
     if n_jobs is not None and not isinstance(n_jobs, int):
         raise ValueError(f"n_jobs must be an integer or None, got {n_jobs!r}")
 
@@ -201,8 +233,9 @@ class LazyEstimator:
         self,
         verbose: int = 0,
         ignore_warnings: bool = True,
-        custom_metric: Optional[Callable] = None,
+        custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
+        probas: Optional[bool] = None,
         random_state: int = 42,
         cv: Optional[int] = None,
         timeout: Optional[Union[int, float]] = None,
@@ -213,6 +246,8 @@ class LazyEstimator:
         use_gpu: bool = False,
         # Tuning parameters (Phase 2)
         tune: bool = False,
+        tune_from: Optional[Union[str, List[str]]] = None,
+        tune_for: Optional[str] = None,
         tune_top_k: int = 5,
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
@@ -230,7 +265,12 @@ class LazyEstimator:
         self.verbose = verbose
         self.ignore_warnings = ignore_warnings
         self.custom_metric = custom_metric
+        self.custom_metrics = (
+            [custom_metric] if callable(custom_metric) else list(custom_metric or [])
+        )
+        self.custom_metric_names = _custom_metric_names(self.custom_metrics)
         self.predictions = predictions
+        self.probas = probas
         self.models: Dict[str, Pipeline] = {}
         self.errors: Dict[str, Exception] = {}
         self.random_state = random_state
@@ -242,6 +282,8 @@ class LazyEstimator:
         self.progress_callback = progress_callback
         self.use_gpu = use_gpu
         self.tune = tune
+        self.tune_from = tune_from
+        self.tune_for = tune_for
         self.tune_top_k = tune_top_k
         self.tune_trials = tune_trials
         self.tune_timeout = tune_timeout
@@ -296,7 +338,7 @@ class LazyEstimator:
         X_test: Union[pd.DataFrame, np.ndarray],
         y_train: Union[pd.Series, np.ndarray],
         y_test: Union[pd.Series, np.ndarray],
-    ) -> Union[pd.DataFrame, Tuple[pd.DataFrame, pd.DataFrame]]:
+    ) -> Union[pd.DataFrame, Tuple[pd.DataFrame, pd.DataFrame, Dict[str, np.ndarray]]]:
         """Fit estimators and score on test data.
 
         Parameters
@@ -359,6 +401,13 @@ class LazyEstimator:
 
         estimator_list = self._get_estimator_list()
         step_name = self._estimator_step_name()
+        cv_splitter: Any = self.cv
+        if self.cv is not None:
+            from sklearn.model_selection import check_cv
+
+            cv_splitter = check_cv(
+                self.cv, y=y_train, classifier=step_name == "classifier"
+            )
 
         # When GPU requested, append cuML GPU-accelerated models if available
         if self.use_gpu:
@@ -390,7 +439,7 @@ class LazyEstimator:
 
         results: List[Dict[str, Any]] = []
         predictions_dict: Dict[str, np.ndarray] = {}
-
+        probas_dict: Dict[str, np.ndarray] = {}
         progress_bar = notebook_tqdm if _use_notebook_tqdm else tqdm
         total = len(estimator_list)
         tracker = RunTracker(_mlflow if self.mlflow_enabled and MLFLOW_AVAILABLE else None)
@@ -422,17 +471,38 @@ class LazyEstimator:
                             f"Training took {fit_time:.2f}s, exceeding timeout={self.timeout}s"
                         )
 
-                    cv_metrics = self._run_cv(pipe, X_train, y_train, name) if self.cv else {}
+                    cv_metrics = (
+                        self._run_cv(pipe, X_train, y_train, name, cv_splitter)
+                        if self.cv
+                        else {}
+                    )
                     metrics = self._compute_metrics(pipe, X_test, y_test, X_train)
                     metrics["name"] = name
                     metrics["time"] = time.perf_counter() - start
                     metrics.update(cv_metrics)
-                    if self.custom_metric is not None:
-                        metrics["custom_metric"] = self._custom_metric_value(
-                            y_test, pipe.predict(X_test), name
-                        )
+                    if self.custom_metrics:
+                        custom_predictions = pipe.predict(X_test)
+                        for index, metric in enumerate(self.custom_metrics):
+                            metrics[self._custom_metric_key(index)] = self._custom_metric_value(
+                                metric, y_test, custom_predictions, name
+                            )
                     if self.predictions:
                         predictions_dict[name] = pipe.predict(X_test)
+                    
+                    if self.probas:
+                        if hasattr(pipe, "predict_proba"):
+                            _probas = pipe.predict_proba(X_test)
+                        elif hasattr(pipe, "decision_function"):
+                            _probas = pipe.decision_function(X_test)
+                            probas_dict[name] = _probas
+
+                        if _probas.shape[1] == 2:
+                            # Binary classification: return probability of positive class
+                            probas_dict[name] = _probas[:, 1]
+                        else:
+                            # Multi-class: return full probability array
+                            probas_dict[name] = _probas
+                                
                 except Exception as exc:
                     metrics = None
                     self.errors[name] = exc
@@ -472,8 +542,10 @@ class LazyEstimator:
             predictions_df = pd.DataFrame(
                 predictions_dict, index=prediction_index if predictions_dict else None
             )
-            return scores, predictions_df
-        return scores, pd.DataFrame()
+        else:
+            predictions_df = pd.DataFrame()
+            
+        return scores, predictions_df, probas_dict if self.probas else {}
 
     # -- Tuning integration ---------------------------------------------------
 
@@ -496,7 +568,10 @@ class LazyEstimator:
         """
         from lazypredict.tuning import tune_top_k
 
-        scoring = self._tune_scoring()
+        if self.tune_from:
+            scores = scores.sort_values(self.tune_from, ascending=False)
+
+        scoring = self.tune_for or self._tune_scoring()
         logger.info(
             "Tuning top %d models with %s backend (%d trials each)...",
             self.tune_top_k, self.tune_backend, self.tune_trials,
@@ -619,23 +694,31 @@ class LazyEstimator:
     # -- Cross-validation -----------------------------------------------------
 
     def _run_cv(
-        self, pipe: Pipeline, X_train: pd.DataFrame, y_train: Any, name: str
+        self, pipe: Pipeline, X_train: pd.DataFrame, y_train: Any, name: str, cv: Any
     ) -> Dict[str, Optional[float]]:
         """Run cross-validation and return metric dict."""
+        from sklearn.metrics import make_scorer
         from sklearn.model_selection import cross_validate
 
-        scoring = self._cv_scoring(y_train, pipe)
+        scoring: Optional[Dict[str, Any]] = self._cv_scoring(y_train, pipe)
         if scoring is None:
             return {}
+        for index, metric in enumerate(self.custom_metrics):
+            scoring[self._custom_metric_key(index)] = make_scorer(metric)
         try:
             # error_score=nan: a scorer that cannot be computed for this model
             # (e.g. ROC AUC without predict_proba) only blanks its own column.
             cv_results = cross_validate(
                 pipe, X_train, y_train,
-                cv=self.cv, scoring=scoring,
+                cv=cv, scoring=scoring,
                 n_jobs=self.n_jobs, error_score=np.nan,
             )
-            return self._process_cv_results(cv_results, X_train)
+            metrics = self._process_cv_results(cv_results, X_train)
+            for index, name in enumerate(self.custom_metric_names):
+                scores = cv_results[f"test_{self._custom_metric_key(index)}"]
+                metrics[f"{name} CV Mean"] = scores.mean()
+                metrics[f"{name} CV Std"] = scores.std()
+            return metrics
         except Exception as cv_exc:
             if not self.ignore_warnings:
                 logger.warning("Cross-validation failed for %s: %s", name, cv_exc)
@@ -649,16 +732,30 @@ class LazyEstimator:
         """Log per-model metrics when verbose > 0."""
         raise NotImplementedError
 
-    def _custom_metric_value(self, y_test: Any, y_pred: Any, name: str) -> Any:
+    def _custom_metric_key(self, index: int) -> str:
+        """Return the internal result key for one custom metric."""
+        return "custom_metric" if index == 0 else f"custom_metric_{index}"
+
+    def _custom_metric_value(
+        self, metric: Callable, y_test: Any, y_pred: Any, name: str
+    ) -> Any:
         """The custom metric for one model, or NaN if it fails."""
         try:
-            return self.custom_metric(y_test, y_pred)  # type: ignore[misc]
+            return metric(y_test, y_pred)
         except Exception as exc:
             if not self.ignore_warnings:
                 logger.warning(
-                    "Custom metric %s failed for %s: %s", metric_name(self.custom_metric), name, exc
+                    "Custom metric %s failed for %s: %s", metric_name(metric), name, exc
                 )
             return np.nan
+
+    def _custom_cv_column_names(self) -> List[str]:
+        """Return the CV columns for custom metrics."""
+        return [
+            column
+            for name in self.custom_metric_names
+            for column in (f"{name} CV Mean", f"{name} CV Std")
+        ]
 
     def _log_mlflow_metrics(
         self, metrics: Dict[str, Any], pipe: Pipeline, X_train: pd.DataFrame, name: str

@@ -235,6 +235,7 @@ class LazyEstimator:
         ignore_warnings: bool = True,
         custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
+        probas: Optional[bool] = None,
         random_state: int = 42,
         cv: Optional[int] = None,
         timeout: Optional[Union[int, float]] = None,
@@ -269,6 +270,7 @@ class LazyEstimator:
         )
         self.custom_metric_names = _custom_metric_names(self.custom_metrics)
         self.predictions = predictions
+        self.probas = probas
         self.models: Dict[str, Pipeline] = {}
         self.errors: Dict[str, Exception] = {}
         self.random_state = random_state
@@ -336,7 +338,7 @@ class LazyEstimator:
         X_test: Union[pd.DataFrame, np.ndarray],
         y_train: Union[pd.Series, np.ndarray],
         y_test: Union[pd.Series, np.ndarray],
-    ) -> Union[pd.DataFrame, Tuple[pd.DataFrame, pd.DataFrame]]:
+    ) -> Union[pd.DataFrame, Tuple[pd.DataFrame, pd.DataFrame, Dict[str, np.ndarray]]]:
         """Fit estimators and score on test data.
 
         Parameters
@@ -437,7 +439,7 @@ class LazyEstimator:
 
         results: List[Dict[str, Any]] = []
         predictions_dict: Dict[str, np.ndarray] = {}
-
+        probas_dict: Dict[str, np.ndarray] = {}
         progress_bar = notebook_tqdm if _use_notebook_tqdm else tqdm
         total = len(estimator_list)
         tracker = RunTracker(_mlflow if self.mlflow_enabled and MLFLOW_AVAILABLE else None)
@@ -486,6 +488,21 @@ class LazyEstimator:
                             )
                     if self.predictions:
                         predictions_dict[name] = pipe.predict(X_test)
+                    
+                    if self.probas:
+                        if hasattr(pipe, "predict_proba"):
+                            _probas = pipe.predict_proba(X_test)
+                        elif hasattr(pipe, "decision_function"):
+                            _probas = pipe.decision_function(X_test)
+                            probas_dict[name] = _probas
+
+                        if _probas.shape[1] == 2:
+                            # Binary classification: return probability of positive class
+                            probas_dict[name] = _probas[:, 1]
+                        else:
+                            # Multi-class: return full probability array
+                            probas_dict[name] = _probas
+                                
                 except Exception as exc:
                     metrics = None
                     self.errors[name] = exc
@@ -525,8 +542,10 @@ class LazyEstimator:
             predictions_df = pd.DataFrame(
                 predictions_dict, index=prediction_index if predictions_dict else None
             )
-            return scores, predictions_df
-        return scores, pd.DataFrame()
+        else:
+            predictions_df = pd.DataFrame()
+            
+        return scores, predictions_df, probas_dict if self.probas else {}
 
     # -- Tuning integration ---------------------------------------------------
 

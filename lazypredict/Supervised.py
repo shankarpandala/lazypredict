@@ -207,6 +207,8 @@ class LazyClassifier(LazyEstimator):
         A sequence adds one holdout and CV result for each metric.
     predictions : bool, optional (default=False)
         When True, ``fit()`` returns a tuple of (scores, predictions_dataframe).
+    probas: bool, optional (default=False)
+        When True, ``fit()`` returns a tuple of (scores, predictions_dataframe, probas_dict).
     random_state : int, optional (default=42)
         Random seed passed to models that accept it.
     classifiers : list, str or ``"all"``, optional (default="all")
@@ -274,6 +276,7 @@ class LazyClassifier(LazyEstimator):
         ignore_warnings: bool = True,
         custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
+        probas: bool = False,
         random_state: int = 42,
         classifiers: Union[str, List] = "all",
         cv: Optional[int] = None,
@@ -296,6 +299,7 @@ class LazyClassifier(LazyEstimator):
             ignore_warnings=ignore_warnings,
             custom_metric=custom_metric,
             predictions=predictions,
+            probas=probas,
             random_state=random_state,
             cv=cv,
             timeout=timeout,

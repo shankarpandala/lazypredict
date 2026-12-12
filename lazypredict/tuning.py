@@ -418,7 +418,7 @@ def tune_top_k(
 
     name_to_class = dict(estimator_list)
     results = []
-    for model_name in list(scores_df.index[:top_k]):
+    for model_name in list(scores_df.sort_values(scoring, ascending=False).index[:top_k]):
         model_class = name_to_class.get(model_name)
         if model_class is None:
             continue

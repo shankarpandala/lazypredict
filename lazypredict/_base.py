@@ -395,6 +395,13 @@ class LazyEstimator:
 
         estimator_list = self._get_estimator_list()
         step_name = self._estimator_step_name()
+        cv_splitter: Any = self.cv
+        if self.cv is not None:
+            from sklearn.model_selection import check_cv
+
+            cv_splitter = check_cv(
+                self.cv, y=y_train, classifier=step_name == "classifier"
+            )
 
         # When GPU requested, append cuML GPU-accelerated models if available
         if self.use_gpu:
@@ -458,7 +465,11 @@ class LazyEstimator:
                             f"Training took {fit_time:.2f}s, exceeding timeout={self.timeout}s"
                         )
 
-                    cv_metrics = self._run_cv(pipe, X_train, y_train, name) if self.cv else {}
+                    cv_metrics = (
+                        self._run_cv(pipe, X_train, y_train, name, cv_splitter)
+                        if self.cv
+                        else {}
+                    )
                     metrics = self._compute_metrics(pipe, X_test, y_test, X_train)
                     metrics["name"] = name
                     metrics["time"] = time.perf_counter() - start
@@ -657,7 +668,7 @@ class LazyEstimator:
     # -- Cross-validation -----------------------------------------------------
 
     def _run_cv(
-        self, pipe: Pipeline, X_train: pd.DataFrame, y_train: Any, name: str
+        self, pipe: Pipeline, X_train: pd.DataFrame, y_train: Any, name: str, cv: Any
     ) -> Dict[str, Optional[float]]:
         """Run cross-validation and return metric dict."""
         from sklearn.metrics import make_scorer
@@ -673,7 +684,7 @@ class LazyEstimator:
             # (e.g. ROC AUC without predict_proba) only blanks its own column.
             cv_results = cross_validate(
                 pipe, X_train, y_train,
-                cv=self.cv, scoring=scoring,
+                cv=cv, scoring=scoring,
                 n_jobs=self.n_jobs, error_score=np.nan,
             )
             metrics = self._process_cv_results(cv_results, X_train)

@@ -35,6 +35,42 @@ def test_cv_metrics_for_models_without_predict_proba(binary_split):
     assert (scores["ROC AUC CV Mean"] > 0.9).all()
 
 
+@pytest.mark.parametrize(
+    "estimator, model_option, models",
+    [
+        (LazyClassifier, "classifiers", ["RidgeClassifier", "LogisticRegression"]),
+        (LazyRegressor, "regressors", ["Ridge", "LinearRegression"]),
+    ],
+)
+def test_models_share_cross_validation_folds(
+    binary_split, monkeypatch, estimator, model_option, models
+):
+    from sklearn.model_selection import cross_validate as original_cross_validate
+
+    observed_cv = []
+    observed_splits = []
+
+    def recording_cross_validate(estimator, X, y, **kwargs):
+        cv = kwargs["cv"]
+        observed_cv.append(cv)
+        observed_splits.append(
+            [(train.copy(), test.copy()) for train, test in cv.split(X, y)]
+        )
+        return original_cross_validate(estimator, X, y, **kwargs)
+
+    monkeypatch.setattr(
+        "sklearn.model_selection.cross_validate", recording_cross_validate
+    )
+    model_runner = estimator(**{model_option: models}, cv=3, n_jobs=1)
+    _fit(model_runner, binary_split)
+
+    assert len(observed_cv) == 2
+    assert observed_cv[0] is observed_cv[1]
+    for first_fold, second_fold in zip(observed_splits[0], observed_splits[1]):
+        np.testing.assert_array_equal(first_fold[0], second_fold[0])
+        np.testing.assert_array_equal(first_fold[1], second_fold[1])
+
+
 def test_multiclass_cv_roc_auc_needs_probabilities():
     rng = np.random.RandomState(0)
     X = rng.randn(300, 4)

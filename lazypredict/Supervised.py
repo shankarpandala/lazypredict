@@ -10,7 +10,7 @@ perform best on a given dataset.
 import importlib.util
 import logging
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -48,7 +48,7 @@ from lazypredict.integrations.mlflow import (  # noqa: F401
     is_mlflow_tracking_enabled,
     setup_mlflow,
 )
-from lazypredict.metrics import adjusted_rsquared, metric_name
+from lazypredict.metrics import adjusted_rsquared
 from lazypredict.preprocessing import (  # noqa: F401
     CATEGORY_ENCODERS_AVAILABLE,
     build_preprocessor,
@@ -200,8 +200,11 @@ class LazyClassifier(LazyEstimator):
         Set to a positive number to enable progress bars and per-model metric output.
     ignore_warnings : bool, optional (default=True)
         When True, warnings and errors from individual models are suppressed.
-    custom_metric : callable or None, optional (default=None)
-        A function ``f(y_true, y_pred)`` used for additional evaluation.
+    custom_metric : callable, sequence of callables, or None, optional (default=None)
+        A function ``f(y_true, y_pred)`` used for additional evaluation. With
+        cross-validation enabled, its fold mean and standard deviation are
+        reported as ``<metric name> CV Mean`` and ``<metric name> CV Std``.
+        A sequence adds one holdout and CV result for each metric.
     predictions : bool, optional (default=False)
         When True, ``fit()`` returns a tuple of (scores, predictions_dataframe).
     random_state : int, optional (default=42)
@@ -258,7 +261,7 @@ class LazyClassifier(LazyEstimator):
         self,
         verbose: int = 0,
         ignore_warnings: bool = True,
-        custom_metric: Optional[Callable] = None,
+        custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
         random_state: int = 42,
         classifiers: Union[str, List] = "all",
@@ -325,7 +328,7 @@ class LazyClassifier(LazyEstimator):
     def _tune_scoring(self) -> str:
         return "balanced_accuracy"
 
-    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, str]]:
+    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, Any]]:
         scoring = {
             "accuracy": "accuracy",
             "balanced_accuracy": "balanced_accuracy",
@@ -353,7 +356,7 @@ class LazyClassifier(LazyEstimator):
             "F1 Score CV Mean", "F1 Score CV Std",
             "Precision CV Mean", "Precision CV Std",
             "Recall CV Mean", "Recall CV Std",
-        ]
+        ] + self._custom_cv_column_names()
 
     def _process_cv_results(
         self, cv_results: Dict[str, Any], X_train: pd.DataFrame
@@ -425,8 +428,9 @@ class LazyClassifier(LazyEstimator):
                 "Precision": r["precision"],
                 "Recall": r["recall"],
             }
-            if self.custom_metric is not None:
-                row[metric_name(self.custom_metric)] = r.get("custom_metric", np.nan)
+            for index, name in enumerate(self.custom_metric_names):
+                key = self._custom_metric_key(index)
+                row[name] = r.get(key, np.nan)
             # CV columns
             for col in self._cv_column_names():
                 if col in r:
@@ -464,8 +468,11 @@ class LazyRegressor(LazyEstimator):
         Set to a positive number to enable progress bars and per-model metric output.
     ignore_warnings : bool, optional (default=True)
         When True, warnings and errors from individual models are suppressed.
-    custom_metric : callable or None, optional (default=None)
-        A function ``f(y_true, y_pred)`` used for additional evaluation.
+    custom_metric : callable, sequence of callables, or None, optional (default=None)
+        A function ``f(y_true, y_pred)`` used for additional evaluation. With
+        cross-validation enabled, its fold mean and standard deviation are
+        reported as ``<metric name> CV Mean`` and ``<metric name> CV Std``.
+        A sequence adds one holdout and CV result for each metric.
     predictions : bool, optional (default=False)
         When True, ``fit()`` returns a tuple of (scores, predictions_dataframe).
     random_state : int, optional (default=42)
@@ -525,7 +532,7 @@ class LazyRegressor(LazyEstimator):
         self,
         verbose: int = 0,
         ignore_warnings: bool = True,
-        custom_metric: Optional[Callable] = None,
+        custom_metric: Optional[Union[Callable, Sequence[Callable]]] = None,
         predictions: bool = False,
         random_state: int = 42,
         regressors: Union[str, List] = "all",
@@ -572,7 +579,7 @@ class LazyRegressor(LazyEstimator):
     def _tune_scoring(self) -> str:
         return "r2"
 
-    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, str]]:
+    def _cv_scoring(self, y_train: Any, pipe: Pipeline) -> Optional[Dict[str, Any]]:
         return {
             "r2": "r2",
             "neg_mean_squared_error": "neg_mean_squared_error",
@@ -583,7 +590,7 @@ class LazyRegressor(LazyEstimator):
             "R-Squared CV Mean", "R-Squared CV Std",
             "Adjusted R-Squared CV Mean", "Adjusted R-Squared CV Std",
             "RMSE CV Mean", "RMSE CV Std",
-        ]
+        ] + self._custom_cv_column_names()
 
     def _process_cv_results(
         self, cv_results: Dict[str, Any], X_train: pd.DataFrame
@@ -634,8 +641,9 @@ class LazyRegressor(LazyEstimator):
             for col in self._cv_column_names():
                 if col in r:
                     row[col] = r[col]
-            if self.custom_metric is not None:
-                row[metric_name(self.custom_metric)] = r.get("custom_metric", np.nan)
+            for index, name in enumerate(self.custom_metric_names):
+                key = self._custom_metric_key(index)
+                row[name] = r.get(key, np.nan)
             row["Time Taken"] = r["time"]
             rows.append(row)
 

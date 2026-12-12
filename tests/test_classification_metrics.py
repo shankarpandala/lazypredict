@@ -65,12 +65,72 @@ def test_metric_columns_stay_numeric_when_a_metric_is_missing(binary_split):
     X_train, X_test, y_train, y_test = binary_split
     # A single-class test set makes ROC AUC undefined.
     only_ones = y_test == 1
-    clf = LazyClassifier(classifiers=["LogisticRegression"], custom_metric=failing_metric)
+    clf = LazyClassifier(
+        classifiers=["LogisticRegression"], custom_metric=failing_metric, cv=3, n_jobs=1
+    )
     scores = clf.fit(X_train, X_test[only_ones], y_train, y_test[only_ones])[0]
     assert np.isnan(scores.loc["LogisticRegression", "ROC AUC"])
     assert np.isnan(scores.loc["LogisticRegression", "failing_metric"])
-    for column in ["ROC AUC", "failing_metric"]:
+    assert np.isnan(scores.loc["LogisticRegression", "failing_metric CV Mean"])
+    assert np.isnan(scores.loc["LogisticRegression", "failing_metric CV Std"])
+    for column in ["ROC AUC", "failing_metric", "failing_metric CV Mean"]:
         assert pd.api.types.is_float_dtype(scores[column]), scores.dtypes
+
+
+def test_classifier_custom_metric_is_reported_for_cv(binary_split):
+    from sklearn.metrics import accuracy_score, balanced_accuracy_score
+
+    clf = LazyClassifier(
+        classifiers=["LogisticRegression"],
+        custom_metric=[balanced_accuracy_score, accuracy_score],
+        cv=3,
+        n_jobs=1,
+    )
+    scores = _fit(clf, binary_split)
+    assert scores.loc["LogisticRegression", "balanced_accuracy_score CV Mean"] == pytest.approx(
+        scores.loc["LogisticRegression", "Balanced Accuracy CV Mean"]
+    )
+    assert scores.loc["LogisticRegression", "balanced_accuracy_score CV Std"] == pytest.approx(
+        scores.loc["LogisticRegression", "Balanced Accuracy CV Std"]
+    )
+    assert scores.loc["LogisticRegression", "accuracy_score CV Mean"] == pytest.approx(
+        scores.loc["LogisticRegression", "Accuracy CV Mean"]
+    )
+    assert scores.loc["LogisticRegression", "accuracy_score"] == pytest.approx(
+        scores.loc["LogisticRegression", "Accuracy"]
+    )
+
+
+def test_regressor_custom_metric_is_reported_for_cv(binary_split):
+    from sklearn.metrics import mean_absolute_error, r2_score
+
+    reg = LazyRegressor(
+        regressors=["Ridge"], custom_metric=[r2_score, mean_absolute_error], cv=3, n_jobs=1
+    )
+    scores = _fit(reg, binary_split)
+    assert scores.loc["Ridge", "r2_score CV Mean"] == pytest.approx(
+        scores.loc["Ridge", "R-Squared CV Mean"]
+    )
+    assert scores.loc["Ridge", "r2_score CV Std"] == pytest.approx(
+        scores.loc["Ridge", "R-Squared CV Std"]
+    )
+    assert np.isfinite(scores.loc["Ridge", "mean_absolute_error"])
+    assert np.isfinite(scores.loc["Ridge", "mean_absolute_error CV Mean"])
+
+
+def test_custom_metrics_with_duplicate_names_get_distinct_columns(binary_split):
+    metrics = [
+        lambda y_true, y_pred: 0.25,
+        lambda y_true, y_pred: 0.75,
+    ]
+    clf = LazyClassifier(
+        classifiers=["LogisticRegression"], custom_metric=metrics, cv=3, n_jobs=1
+    )
+    scores = _fit(clf, binary_split)
+    assert scores.loc["LogisticRegression", "<lambda>"] == pytest.approx(0.25)
+    assert scores.loc["LogisticRegression", "<lambda>_2"] == pytest.approx(0.75)
+    assert scores.loc["LogisticRegression", "<lambda> CV Mean"] == pytest.approx(0.25)
+    assert scores.loc["LogisticRegression", "<lambda>_2 CV Mean"] == pytest.approx(0.75)
 
 
 def test_regressor_cv_columns(binary_split):

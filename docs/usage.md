@@ -92,7 +92,7 @@ All `LazyClassifier`, `LazyRegressor`, and `LazyForecaster` share these options:
 |-----------|------|---------|-------------|
 | `verbose` | int | 0 | Verbosity level (0 = silent) |
 | `ignore_warnings` | bool | True | Suppress per-model errors and warnings |
-| `custom_metric` | callable | None | Extra metric `f(y_true, y_pred)` |
+| `custom_metric` | callable or sequence | None | Extra metric(s) `f(y_true, y_pred)`; classifiers/regressors accept a callable or sequence, while the forecaster accepts one callable. CV adds `<metric name> CV Mean` and `<metric name> CV Std` for each metric. |
 | `predictions` | bool | False | Return per-model predictions DataFrame |
 | `random_state` | int | 42 | Random seed |
 | `cv` | int or None | None | Cross-validation folds (≥ 2) |

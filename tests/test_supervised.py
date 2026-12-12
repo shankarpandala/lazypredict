@@ -888,6 +888,8 @@ def test_init_validation_custom_metric():
     """Test that non-callable custom_metric raises TypeError."""
     with pytest.raises(TypeError, match="custom_metric must be callable"):
         LazyClassifier(custom_metric="not_callable")
+    with pytest.raises(TypeError, match="custom_metric entries must be callable"):
+        LazyClassifier(custom_metric=[lambda y_true, y_pred: 0.0, "not_callable"])
 
 
 def test_errors_dict_populated():

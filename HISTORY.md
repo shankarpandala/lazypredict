@@ -66,6 +66,16 @@ support) are released as part of 0.4.0.
 -   Running the publish workflow manually for a pushed tag creates the GitHub
     release once the upload to PyPI has succeeded (#613)
 
+## Features
+
+-   `LazyClassifier` and `LazyRegressor` accept new ``exclude_classifiers`` and
+    ``exclude_regressors`` parameters. Pass ``None`` (the default) or
+    ``'all'`` to keep every model, a single model name/class, or a list
+    mixing names and estimator classes to drop them from the run. Unknown
+    names are silently ignored so a typo does not silently train a model
+    that was meant to be skipped. The new parameters compose with the
+    existing ``classifiers`` / ``regressors`` include filters (#641)
+
 ## Fixes: LazyClassifier and LazyRegressor
 
 -   pandas `category` columns are encoded instead of silently dropped, and

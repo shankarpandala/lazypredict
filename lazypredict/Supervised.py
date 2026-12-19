@@ -35,6 +35,7 @@ from lazypredict._base import (  # noqa: F401
     _resolve_estimators,
     _validate_fit_inputs,
     _validate_init_params,
+    _validate_exclude_list,
 )
 from lazypredict.config import (
     REMOVED_CLASSIFIERS,
@@ -240,6 +241,11 @@ class LazyClassifier(LazyEstimator):
         Maximum seconds per model tuning.
     tune_backend : str, optional (default='optuna')
         Tuning backend: ``'optuna'``, ``'sklearn'``, or ``'flaml'``.
+    exclude_classifiers : None, str, type, or list, optional (default=None)
+        Models to skip when training. ``None`` or ``'all'`` keeps every
+        model; pass a single name/class or a list mixing names and estimator
+        classes to drop them from the run. Unknown names/classes are
+        silently ignored. Names are case-sensitive.
 
     Examples
     --------
@@ -274,6 +280,7 @@ class LazyClassifier(LazyEstimator):
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        exclude_classifiers: Union[None, str, type, List] = None,
     ):
         super().__init__(
             verbose=verbose,
@@ -293,8 +300,10 @@ class LazyClassifier(LazyEstimator):
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
             tune_backend=tune_backend,
+            exclude_estimators=_validate_exclude_list(exclude_classifiers, "classifier"),
         )
         self.classifiers = classifiers
+        self.exclude_classifiers = exclude_classifiers
 
     def _estimator_step_name(self) -> str:
         return "classifier"
@@ -504,6 +513,11 @@ class LazyRegressor(LazyEstimator):
         Maximum seconds per model tuning.
     tune_backend : str, optional (default='optuna')
         Tuning backend: ``'optuna'``, ``'sklearn'``, or ``'flaml'``.
+    exclude_regressors : None, str, type, or list, optional (default=None)
+        Models to skip when training. ``None`` or ``'all'`` keeps every
+        model; pass a single name/class or a list mixing names and estimator
+        classes to drop them from the run. Unknown names/classes are
+        silently ignored. Names are case-sensitive.
 
     Examples
     --------
@@ -541,6 +555,7 @@ class LazyRegressor(LazyEstimator):
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        exclude_regressors: Union[None, str, type, List] = None,
     ):
         super().__init__(
             verbose=verbose,
@@ -560,8 +575,10 @@ class LazyRegressor(LazyEstimator):
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
             tune_backend=tune_backend,
+            exclude_estimators=_validate_exclude_list(exclude_regressors, "regressor"),
         )
         self.regressors = regressors
+        self.exclude_regressors = exclude_regressors
 
     def _estimator_step_name(self) -> str:
         return "regressor"

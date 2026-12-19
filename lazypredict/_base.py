@@ -183,6 +183,58 @@ def _resolve_estimators(
     return list(resolved.items())
 
 
+def _validate_exclude_list(value, kind):
+    """Normalize and validate an ``exclude_*`` argument.
+
+    Accepts ``None``, the string ``"all"`` (no exclusions), a single model
+    name or class, or a list mixing names and estimator classes. Returns a
+    list (possibly empty) of names + classes, or raises ``ValueError``.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        if value == "all":
+            return []
+        return [value]
+    if isinstance(value, list):
+        for item in value:
+            if not isinstance(item, (str, type)):
+                raise ValueError(
+                    f"Invalid {kind} exclusion {item!r}: pass estimator classes "
+                    "or their names, not instances."
+                )
+        return list(value)
+    raise ValueError(
+        f"exclude_{kind}s must be None, 'all', a single name/class, or a list, "
+        f"got {value!r}"
+    )
+
+
+def _apply_excludes(estimator_list, excludes):
+    """Filter out estimators whose name or class matches anything in ``excludes``.
+
+    Matching is case-sensitive. String items match the registered name; class
+    items match by identity (and ``cls.__name__`` against string entries).
+    Duplicates in ``excludes`` are harmless. Unknown names/classes are
+    silently ignored so a typo cannot silently train a model the user meant
+    to drop.
+    """
+    if not excludes:
+        return estimator_list
+    drop_names = {item for item in excludes if isinstance(item, str)}
+    drop_classes = {item for item in excludes if isinstance(item, type)}
+    filtered = []
+    for name, cls in estimator_list:
+        if name in drop_names:
+            continue
+        if cls in drop_classes:
+            continue
+        if isinstance(cls, type) and cls.__name__ in drop_names:
+            continue
+        filtered.append((name, cls))
+    return filtered
+
+
 def _auto_convert_inputs(*args):
     """Auto-convert PySpark/Dask inputs to pandas/numpy."""
     from lazypredict.distributed import auto_convert_dataframe
@@ -217,6 +269,7 @@ class LazyEstimator:
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        exclude_estimators: Optional[List[Any]] = None,
     ):
         _validate_init_params(cv, timeout, categorical_encoder, custom_metric, n_jobs)
         if max_models is not None and (not isinstance(max_models, int) or max_models < 1):
@@ -227,6 +280,17 @@ class LazyEstimator:
         _validate_tune_timeout(tune_timeout)
         if tune_backend not in ("optuna", "sklearn", "flaml"):
             raise ValueError(f"tune_backend must be 'optuna', 'sklearn', or 'flaml', got {tune_backend!r}")
+        if exclude_estimators is not None and not isinstance(exclude_estimators, list):
+            raise TypeError(
+                f"exclude_estimators must be None or a list, got {type(exclude_estimators).__name__}"
+            )
+        for item in exclude_estimators or []:
+            if not isinstance(item, (str, type)):
+                raise ValueError(
+                    f"Invalid exclude_estimators item {item!r}: pass estimator "
+                    "classes or their names, not instances."
+                )
+        self.exclude_estimators = list(exclude_estimators or [])
         self.verbose = verbose
         self.ignore_warnings = ignore_warnings
         self.custom_metric = custom_metric
@@ -383,6 +447,10 @@ class LazyEstimator:
                     "cuML (RAPIDS) is available — added %d GPU-accelerated models.",
                     len([n for n in cuml_models if n not in existing_names]),
                 )
+
+        # Apply user-supplied exclusions (by name or class)
+        if self.exclude_estimators:
+            estimator_list = _apply_excludes(estimator_list, self.exclude_estimators)
 
         # Apply max_models limit
         if self.max_models is not None:

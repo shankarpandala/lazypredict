@@ -1027,6 +1027,8 @@
 
 <h1 id="041-unreleased">0.4.1 (unreleased)<a class="headerlink" href="#041-unreleased" title="Permanent link">&para;</a></h1>
 <ul>
+<li>Models trained on NumPy arrays accept DataFrames after <code>load_models()</code>
+    and preserve matching <code>feature_i</code> names when columns are reordered</li>
 <li><code>predict()</code> and <code>explain()</code> take <code>tuned=True</code> to use <code>tuned_models_</code>, with the
     same NumPy-to-DataFrame conversion as the benchmarked models (#631)</li>
 <li><code>datetime64</code> and <code>timedelta64</code> feature columns are used (as days since 1970

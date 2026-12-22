@@ -26,6 +26,7 @@ DEFAULT_N_JOBS: int = -1
 REMOVED_CLASSIFIERS: FrozenSet[str] = frozenset([
     "ClassifierChain",
     "ComplementNB",
+    "FixedThresholdClassifier",
     "GradientBoostingClassifier",
     "GaussianProcessClassifier",
     "HistGradientBoostingClassifier",
@@ -37,6 +38,9 @@ REMOVED_CLASSIFIERS: FrozenSet[str] = frozenset([
     "OneVsRestClassifier",
     "OutputCodeClassifier",
     "RadiusNeighborsClassifier",
+    "SelfTrainingClassifier",
+    "StackingClassifier",
+    "TunedThresholdClassifierCV",
     "VotingClassifier",
 ])
 
@@ -93,7 +97,7 @@ def get_gpu_model_params(model_class, use_gpu: bool) -> dict:
 
     Supported GPU backends:
 
-    - **XGBoost**: ``device="cuda"``
+    - **XGBoost**, **TabFM**: ``device="cuda"``
     - **LightGBM**: ``device="gpu"``
     - **CatBoost**: ``task_type="GPU"``
     - **cuML (RAPIDS)**: No extra params needed (GPU-native).
@@ -116,8 +120,8 @@ def get_gpu_model_params(model_class, use_gpu: bool) -> dict:
 
     module = getattr(model_class, "__module__", "") or ""
 
-    # XGBoost: use device="cuda"
-    if "xgboost" in module:
+    # XGBoost and TabFM: use device="cuda"
+    if "xgboost" in module or module == "lazypredict.foundation":
         if is_gpu_available():
             return {"device": "cuda"}
         else:

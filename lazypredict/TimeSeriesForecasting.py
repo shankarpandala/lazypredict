@@ -32,6 +32,7 @@ from sklearn.svm import SVR
 from sklearn.tree import DecisionTreeRegressor
 from tqdm import tqdm
 
+from lazypredict import _persistence
 from lazypredict.config import (
     DEFAULT_N_LAGS,
     DEFAULT_ROLLING_WINDOWS,
@@ -2002,39 +2003,46 @@ class LazyForecaster:
             return result[model_name]
         return result
 
-    def save_models(self, path: str) -> None:
+    def save_models(self, path: str, key: Optional[Union[str, bytes]] = None) -> None:
         """Save all fitted models to disk using ``joblib``.
 
         Parameters
         ----------
         path : str
             Directory path.  Created if it does not exist.
+        key : str or bytes, optional (default=None)
+            Secret used to sign the files (HMAC-SHA256, in ``.sig`` files), so
+            that ``load_models(path, key=...)`` can detect changed files.
 
         Raises
         ------
         ValueError
             If no models have been fitted yet.
         """
-        import os
-
-        import joblib
-
         if len(self.models) == 0:
             raise ValueError("No models fitted yet. Call fit() first.")
-        os.makedirs(path, exist_ok=True)
-        for name, wrapper in self.models.items():
-            filepath = os.path.join(path, f"{name}.joblib")
-            joblib.dump(wrapper, filepath)
-            logger.info("Saved %s to %s", name, filepath)
+        _persistence.save_models(self.models, path, key)
 
-    def load_models(self, path: str) -> Dict[str, ForecasterWrapper]:
+    def load_models(
+        self, path: str, key: Optional[Union[str, bytes]] = None
+    ) -> Dict[str, ForecasterWrapper]:
         """Load previously saved models from disk.
+
+        Warnings
+        --------
+        ``.joblib`` files are pickles and can run arbitrary code when they are
+        loaded. Only load directories you trust. Use ``key`` to verify files
+        stored where others can write.
 
         Parameters
         ----------
         path : str
             Directory containing ``.joblib`` files written by
             :meth:`save_models`.
+        key : str or bytes, optional (default=None)
+            The secret given to :meth:`save_models`. Every file is verified
+            before any is loaded, and a ``ValueError`` is raised if one is
+            unsigned or changed. Without a key a ``UserWarning`` is emitted.
 
         Returns
         -------
@@ -2045,19 +2053,10 @@ class LazyForecaster:
         ------
         FileNotFoundError
             If ``path`` does not exist.
+        ValueError
+            If ``key`` is given and a file is unsigned or was changed.
         """
-        import os
-
-        import joblib
-
-        if not os.path.isdir(path):
-            raise FileNotFoundError(f"Directory not found: {path}")
-        for filename in os.listdir(path):
-            if filename.endswith(".joblib"):
-                name = filename[:-7]
-                filepath = os.path.join(path, filename)
-                self.models[name] = joblib.load(filepath)
-                logger.info("Loaded %s from %s", name, filepath)
+        self.models.update(_persistence.load_models(path, key))
         return self.models
 
     # --------------------------------------------------------------------- #

@@ -2,16 +2,19 @@
 
 import difflib
 import logging
+import re
 import time
 import warnings
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
+from sklearn.metrics import get_scorer, make_scorer
 from sklearn.pipeline import Pipeline
 from tqdm import tqdm
 
+from lazypredict import _persistence
 from lazypredict.config import (
     VALID_ENCODERS,
     get_cuml_models,
@@ -55,11 +58,23 @@ except Exception as exc:  # missing, or installed but broken
     warn_if_broken("mlflow", exc)
 
 
+def _validate_custom_metric(custom_metric: Any) -> None:
+    """A custom metric is a function or a list of functions."""
+    if custom_metric is not None and not callable(custom_metric):
+        if not isinstance(custom_metric, (list, tuple)):
+            raise TypeError(
+                f"custom_metric must be callable or a list of callables, got {type(custom_metric)}"
+            )
+        for metric in custom_metric:
+            if not callable(metric):
+                raise TypeError(f"every custom_metric must be callable, got {type(metric)}")
+
+
 def _validate_init_params(
     cv: Optional[int],
     timeout: Optional[Union[int, float]],
     categorical_encoder: str,
-    custom_metric: Optional[Callable],
+    custom_metric: Union[None, Callable, Sequence[Callable]],
     n_jobs: Optional[int],
 ) -> None:
     """Validate constructor parameters shared by LazyClassifier and LazyRegressor."""
@@ -74,8 +89,7 @@ def _validate_init_params(
             f"categorical_encoder must be one of {VALID_ENCODERS!r}, "
             f"got {categorical_encoder!r}"
         )
-    if custom_metric is not None and not callable(custom_metric):
-        raise TypeError(f"custom_metric must be callable, got {type(custom_metric)}")
+    _validate_custom_metric(custom_metric)
     if n_jobs is not None and not isinstance(n_jobs, int):
         raise ValueError(f"n_jobs must be an integer or None, got {n_jobs!r}")
 
@@ -120,6 +134,48 @@ def _validate_tune_timeout(tune_timeout: Any) -> None:
         raise ValueError(f"tune_timeout must be a positive number or None, got {tune_timeout!r}")
 
 
+_BOOSTING_PACKAGES = ("xgboost", "lightgbm", "catboost", "perpetual", "interpret")
+
+
+def _categories(model_class: Any) -> Set[str]:
+    """Categories that select a model class.
+
+    The scikit-learn (or cuML) module, e.g. ``"linear_model"`` or ``"svm"``, and
+    ``"boosting"`` for boosted ensembles from any package.
+    """
+    package, _, rest = (getattr(model_class, "__module__", "") or "").partition(".")
+    categories = {rest.partition(".")[0]} if package in ("sklearn", "cuml") and rest else set()
+    if package in _BOOSTING_PACKAGES or "Boost" in getattr(model_class, "__name__", ""):
+        categories.add("boosting")
+    return categories
+
+
+def _group_by_category(available: List[Tuple[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The available models of every category."""
+    groups: Dict[str, Dict[str, Any]] = {}
+    for name, model_class in available:
+        for category in _categories(model_class):
+            groups.setdefault(category, {})[name] = model_class
+    return groups
+
+
+def _unknown_names_error(
+    unknown: List[str], kind: str, names: List[str], categories: List[str]
+) -> ValueError:
+    """Explain which names are unknown and suggest the closest ones."""
+    hints = []
+    for name in unknown:
+        close = difflib.get_close_matches(name, names + categories, n=1)
+        hints.append(f"{name!r} (did you mean {close[0]!r}?)" if close else repr(name))
+    return ValueError(
+        f"Unknown {kind} name(s): {', '.join(hints)}. Names are case-sensitive; "
+        "models from optional packages (xgboost, lightgbm, catboost, tabfm, "
+        "statsmodels, pmdarima, torch, ...) are only available when those packages are "
+        f"installed. Available: {sorted(names)}"
+        + (f". Categories: {sorted(categories)}" if categories else "")
+    )
+
+
 def _resolve_estimators(
     selection: Union[str, List[Any]],
     available: List[Tuple[str, Any]],
@@ -131,8 +187,8 @@ def _resolve_estimators(
     Parameters
     ----------
     selection : "all", str or list
-        ``"all"``, a single model name, or a list mixing model names and
-        estimator classes.
+        ``"all"``, a single model name, or a list mixing model names,
+        categories (see :func:`_categories`) and estimator classes.
     available : list of (str, type)
         Models that can be selected by name.
     kind : str
@@ -151,12 +207,15 @@ def _resolve_estimators(
         selection = [selection]
 
     by_name = dict(available)
+    by_category = _group_by_category(available) if allow_classes else {}
     resolved: Dict[str, Any] = {}
     unknown: List[str] = []
     for item in selection:
         if isinstance(item, str):
             if item in by_name:
                 resolved[item] = by_name[item]
+            elif item in by_category:
+                resolved.update(by_category[item])
             else:
                 unknown.append(item)
         elif allow_classes and isinstance(item, type):
@@ -170,17 +229,68 @@ def _resolve_estimators(
             raise ValueError(f"Invalid {kind} {item!r}: pass {kind} names.")
 
     if unknown:
-        hints = []
-        for name in unknown:
-            close = difflib.get_close_matches(name, list(by_name), n=1)
-            hints.append(f"{name!r} (did you mean {close[0]!r}?)" if close else repr(name))
-        raise ValueError(
-            f"Unknown {kind} name(s): {', '.join(hints)}. Names are case-sensitive; "
-            "models from optional packages (xgboost, lightgbm, catboost, statsmodels, "
-            "pmdarima, torch, ...) are only available when those packages are "
-            f"installed. Available: {sorted(by_name)}"
-        )
+        raise _unknown_names_error(unknown, kind, list(by_name), list(by_category))
     return list(resolved.items())
+
+
+def _exclude_estimators(
+    estimators: List[Tuple[str, Any]],
+    excluded: Union[None, str, type, List[Any]],
+    available: List[Tuple[str, Any]],
+    kind: str,
+) -> List[Tuple[str, Any]]:
+    """Drop the *excluded* names and classes from *estimators*.
+
+    As in :func:`_resolve_estimators`, unknown names raise: a typo would
+    otherwise train a model that was meant to be skipped.
+    """
+    if excluded is None:
+        return estimators
+    if isinstance(excluded, str) and excluded == "all":
+        raise ValueError(f"Excluding 'all' would leave no {kind} to train.")
+    if isinstance(excluded, (str, type)):
+        excluded = [excluded]
+    resolved = _resolve_estimators(excluded, available + estimators, kind)
+    names = {name for name, _ in resolved}
+    classes = [item for item in excluded if isinstance(item, type)]
+    return [(name, cls) for name, cls in estimators if name not in names and cls not in classes]
+
+
+def _lower_is_better(metric: str) -> bool:
+    """Whether a scores column is an error, by scikit-learn's naming convention."""
+    metric = metric[: -len(" CV Mean")] if metric.endswith(" CV Mean") else metric
+    metric = re.sub(r"_\d+$", "", metric)  # the suffix of a repeated custom metric name
+    return metric == "RMSE" or metric.endswith(("_error", "_loss", "_deviance"))
+
+
+class _MetricOrNan:
+    """A custom metric as a cross-validation score; NaN if it fails.
+
+    A class rather than ``functools.partial``, because older scikit-learn
+    versions read the ``__name__`` of scoring functions.
+    """
+
+    def __init__(self, metric: Callable):
+        self.metric = metric
+        self.__name__ = metric_name(metric)
+
+    def __call__(self, y_true: Any, y_pred: Any) -> float:
+        try:
+            return float(self.metric(y_true, y_pred))
+        except Exception:
+            return float("nan")
+
+
+def _unique_metric_names(metrics: Sequence[Callable]) -> List[str]:
+    """Column names of the custom metrics, numbered when they repeat."""
+    names: List[str] = []
+    for metric in metrics:
+        base = name = metric_name(metric)
+        number = 2
+        while name in names:
+            name, number = f"{base}_{number}", number + 1
+        names.append(name)
+    return names
 
 
 def _auto_convert_inputs(*args):
@@ -197,11 +307,14 @@ class LazyEstimator:
     ``_build_scores_dataframe``, and ``_estimator_step_name``.
     """
 
+    # Default metric of compare_models().
+    _comparison_metric = ""
+
     def __init__(
         self,
         verbose: int = 0,
         ignore_warnings: bool = True,
-        custom_metric: Optional[Callable] = None,
+        custom_metric: Union[None, Callable, Sequence[Callable]] = None,
         predictions: bool = False,
         random_state: int = 42,
         cv: Optional[int] = None,
@@ -217,6 +330,8 @@ class LazyEstimator:
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        tune_rank_by: Optional[str] = None,
+        tune_metric: Union[None, str, Callable] = None,
     ):
         _validate_init_params(cv, timeout, categorical_encoder, custom_metric, n_jobs)
         if max_models is not None and (not isinstance(max_models, int) or max_models < 1):
@@ -230,6 +345,9 @@ class LazyEstimator:
         self.verbose = verbose
         self.ignore_warnings = ignore_warnings
         self.custom_metric = custom_metric
+        metrics = [custom_metric] if callable(custom_metric) else list(custom_metric or [])
+        # Score column -> function
+        self._custom_metrics: Dict[str, Callable] = dict(zip(_unique_metric_names(metrics), metrics))
         self.predictions = predictions
         self.models: Dict[str, Pipeline] = {}
         self.errors: Dict[str, Exception] = {}
@@ -246,9 +364,19 @@ class LazyEstimator:
         self.tune_trials = tune_trials
         self.tune_timeout = tune_timeout
         self.tune_backend = tune_backend
+        if tune_rank_by is not None and tune_rank_by not in self._rankable_columns():
+            raise ValueError(
+                f"tune_rank_by must be one of {self._rankable_columns()}, got {tune_rank_by!r}"
+                + ("" if self.cv else " (the 'CV Mean' columns need cv=)")
+            )
+        self.tune_rank_by = tune_rank_by
+        if tune_metric is not None:
+            get_scorer(tune_metric)  # raises for unknown names
+        self.tune_metric = tune_metric
         self.tuned_scores_: Optional[Any] = None
         self.tuned_params_: Dict[str, Dict[str, Any]] = {}
         self.tuned_models_: Dict[str, Pipeline] = {}
+        self.cv_fold_scores_: Dict[str, Dict[str, np.ndarray]] = {}
         self._feature_columns: Optional[List[Any]] = None
         self.mlflow_enabled = setup_mlflow()
 
@@ -267,6 +395,18 @@ class LazyEstimator:
         raise NotImplementedError
 
     def _estimator_step_name(self) -> str:
+        raise NotImplementedError
+
+    def _exclude(self, estimators: List[Tuple[str, Any]]) -> List[Tuple[str, Any]]:
+        """Drop the models the user excluded."""
+        raise NotImplementedError
+
+    def _metric_columns(self) -> List[str]:
+        """Score columns for the test set."""
+        raise NotImplementedError
+
+    def _fold_scores(self, cv_results: Dict[str, Any]) -> Dict[str, np.ndarray]:
+        """Per-fold scores keyed by metric column name."""
         raise NotImplementedError
 
     def _validate_target(self, y_train: Any) -> None:
@@ -321,6 +461,7 @@ class LazyEstimator:
         # Results of a previous fit() must not leak into this one.
         self.models = {}
         self.errors = {}
+        self.cv_fold_scores_ = {}
         self.tuned_scores_ = None
         self.tuned_params_ = {}
         self.tuned_models_ = {}
@@ -384,6 +525,8 @@ class LazyEstimator:
                     len([n for n in cuml_models if n not in existing_names]),
                 )
 
+        estimator_list = self._exclude(estimator_list)
+
         # Apply max_models limit
         if self.max_models is not None:
             estimator_list = estimator_list[: self.max_models]
@@ -427,14 +570,15 @@ class LazyEstimator:
                     metrics["name"] = name
                     metrics["time"] = time.perf_counter() - start
                     metrics.update(cv_metrics)
-                    if self.custom_metric is not None:
-                        metrics["custom_metric"] = self._custom_metric_value(
-                            y_test, pipe.predict(X_test), name
-                        )
+                    if self._custom_metrics:
+                        y_pred = pipe.predict(X_test)
+                        for key, metric in zip(self._custom_metric_keys(), self._custom_metrics.values()):
+                            metrics[key] = self._custom_metric_value(metric, y_test, y_pred, name)
                     if self.predictions:
                         predictions_dict[name] = pipe.predict(X_test)
                 except Exception as exc:
                     metrics = None
+                    self.cv_fold_scores_.pop(name, None)
                     self.errors[name] = exc
                     if isinstance(exc, TimeoutException):
                         logger.info("%s skipped: %s", name, exc)
@@ -481,6 +625,13 @@ class LazyEstimator:
         """Return the scoring metric string for tuning. Override in subclasses."""
         raise NotImplementedError
 
+    def _rankable_columns(self) -> List[str]:
+        """Score columns that ``tune_rank_by`` accepts."""
+        columns = self._metric_columns()
+        if self.cv:
+            columns += [name for name in self._cv_column_names() if name.endswith(" CV Mean")]
+        return columns + list(self._custom_metrics)
+
     def _run_tuning(
         self,
         scores: pd.DataFrame,
@@ -496,7 +647,14 @@ class LazyEstimator:
         """
         from lazypredict.tuning import tune_top_k
 
-        scoring = self._tune_scoring()
+        if self.tune_rank_by is not None:
+            scores = scores.sort_values(
+                self.tune_rank_by,
+                ascending=_lower_is_better(self.tune_rank_by),
+                na_position="last",
+                kind="stable",
+            )
+        scoring = self._tune_scoring() if self.tune_metric is None else self.tune_metric
         logger.info(
             "Tuning top %d models with %s backend (%d trials each)...",
             self.tune_top_k, self.tune_backend, self.tune_trials,
@@ -627,19 +785,91 @@ class LazyEstimator:
         scoring = self._cv_scoring(y_train, pipe)
         if scoring is None:
             return {}
+        scoring = {**scoring, **{
+            key: make_scorer(_MetricOrNan(metric))
+            for key, metric in zip(self._custom_metric_keys(), self._custom_metrics.values())
+        }}
         try:
             # error_score=nan: a scorer that cannot be computed for this model
             # (e.g. ROC AUC without predict_proba) only blanks its own column.
             cv_results = cross_validate(
                 pipe, X_train, y_train,
                 cv=self.cv, scoring=scoring,
-                n_jobs=self.n_jobs, error_score=np.nan,
+                n_jobs=1 if getattr(pipe.steps[-1][1], "_serial_cv", False) else self.n_jobs,
+                error_score=np.nan,
             )
-            return self._process_cv_results(cv_results, X_train)
+            custom = {
+                column: cv_results[f"test_{key}"]
+                for key, column in zip(self._custom_metric_keys(), self._custom_metrics)
+            }
+            self.cv_fold_scores_[name] = {**self._fold_scores(cv_results), **custom}
+            cv_metrics = self._process_cv_results(cv_results, X_train)
+            for column, values in custom.items():
+                cv_metrics[f"{column} CV Mean"] = values.mean()
+                cv_metrics[f"{column} CV Std"] = values.std()
+            return cv_metrics
         except Exception as cv_exc:
             if not self.ignore_warnings:
                 logger.warning("Cross-validation failed for %s: %s", name, cv_exc)
             return {key: np.nan for key in self._cv_column_names()}
+
+    def compare_models(
+        self, metric: Optional[str] = None, baseline: Optional[str] = None
+    ) -> pd.DataFrame:
+        """Test whether models differ significantly in cross-validation.
+
+        Every model was scored on the same folds, so their scores are compared
+        in pairs with the corrected t-test of Nadeau and Bengio (2003), which
+        accounts for the overlap between the training sets. The p-values are
+        adjusted for the number of models with Holm's method.
+
+        Parameters
+        ----------
+        metric : str or None, optional (default=None)
+            Score to compare, e.g. ``"ROC AUC"`` or ``"RMSE"``. None uses
+            ``"Balanced Accuracy"`` or ``"R-Squared"``.
+        baseline : str or None, optional (default=None)
+            Model that the others are compared with. None uses the model with
+            the best mean score.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per other model, best first: ``Mean``, ``Difference``
+            (model minus baseline), ``p-value`` and ``Adjusted p-value``.
+            ``attrs["baseline"]`` and ``attrs["metric"]`` hold the choices made.
+
+        Notes
+        -----
+        A large p-value does not show that two models are equally good: with
+        few folds only large differences can be detected. Choosing the best
+        model as the baseline from the same scores makes the p-values
+        somewhat optimistic; name a baseline in advance to avoid this.
+        """
+        from lazypredict.comparison import compare_fold_scores
+
+        if not self.cv_fold_scores_:
+            raise ValueError("No cross-validation scores: create the estimator with cv= and call fit().")
+        available = sorted({name for folds in self.cv_fold_scores_.values() for name in folds})
+        metric = metric or self._comparison_metric
+        if metric not in available:
+            raise ValueError(f"metric must be one of {available}, got {metric!r}")
+        folds = {
+            name: scores[metric]
+            for name, scores in self.cv_fold_scores_.items()
+            if metric in scores and not np.isnan(scores[metric]).any()
+        }
+        if not folds:
+            raise ValueError(f"No model has a {metric} score for every fold.")
+        means = pd.Series({name: values.mean() for name, values in folds.items()})
+        ranking = means.sort_values(ascending=_lower_is_better(metric), kind="stable").index
+        if baseline is None:
+            baseline = ranking[0]
+        elif baseline not in folds:
+            raise ValueError(f"baseline must be one of {list(ranking)}, got {baseline!r}")
+        result = compare_fold_scores({name: folds[name] for name in ranking}, baseline)
+        result.attrs = {"baseline": baseline, "metric": metric}
+        return result
 
     def _cv_column_names(self) -> List[str]:
         """Return the CV column names for null-filling on failure."""
@@ -649,14 +879,31 @@ class LazyEstimator:
         """Log per-model metrics when verbose > 0."""
         raise NotImplementedError
 
-    def _custom_metric_value(self, y_test: Any, y_pred: Any, name: str) -> Any:
-        """The custom metric for one model, or NaN if it fails."""
+    def _custom_metric_keys(self) -> List[str]:
+        """Keys of the custom metrics in results and MLflow."""
+        return [
+            "custom_metric" if i == 0 else f"custom_metric_{i + 1}"
+            for i in range(len(self._custom_metrics))
+        ]
+
+    def _custom_cv_column_names(self) -> List[str]:
+        return [f"{name} CV {kind}" for name in self._custom_metrics for kind in ("Mean", "Std")]
+
+    def _custom_metric_columns(self, result: Dict[str, Any]) -> Dict[str, Any]:
+        """The custom metric cells of a row of the scores table."""
+        return {
+            column: result.get(key, np.nan)
+            for key, column in zip(self._custom_metric_keys(), self._custom_metrics)
+        }
+
+    def _custom_metric_value(self, metric: Callable, y_test: Any, y_pred: Any, name: str) -> Any:
+        """A custom metric for one model, or NaN if it fails."""
         try:
-            return self.custom_metric(y_test, y_pred)  # type: ignore[misc]
+            return metric(y_test, y_pred)
         except Exception as exc:
             if not self.ignore_warnings:
                 logger.warning(
-                    "Custom metric %s failed for %s: %s", metric_name(self.custom_metric), name, exc
+                    "Custom metric %s failed for %s: %s", metric_name(metric), name, exc
                 )
             return np.nan
 
@@ -766,50 +1013,45 @@ class LazyEstimator:
             raise ValueError(untrained_message)
         return self.models
 
-    def save_models(self, path: str) -> None:
+    def save_models(self, path: str, key: Optional[Union[str, bytes]] = None) -> None:
         """Save all fitted models to disk using joblib.
 
         Parameters
         ----------
         path : str
             Directory path to save models.
+        key : str or bytes, optional (default=None)
+            Secret used to sign the files (HMAC-SHA256, in ``.sig`` files), so
+            that ``load_models(path, key=...)`` can detect changed files.
         """
-        import os
-        import joblib
-
         if len(self.models) == 0:
             raise ValueError("No models have been fitted yet. Please call fit() first.")
+        _persistence.save_models(self.models, path, key)
 
-        os.makedirs(path, exist_ok=True)
-        for name, model in self.models.items():
-            filepath = os.path.join(path, f"{name}.joblib")
-            joblib.dump(model, filepath)
-            logger.info("Saved %s to %s", name, filepath)
-
-    def load_models(self, path: str) -> Dict[str, Pipeline]:
+    def load_models(
+        self, path: str, key: Optional[Union[str, bytes]] = None
+    ) -> Dict[str, Pipeline]:
         """Load models from disk.
+
+        Warnings
+        --------
+        ``.joblib`` files are pickles and can run arbitrary code when they are
+        loaded. Only load directories you trust. Use ``key`` to verify files
+        stored where others can write.
 
         Parameters
         ----------
         path : str
             Directory path containing saved models.
+        key : str or bytes, optional (default=None)
+            The secret given to :meth:`save_models`. Every file is verified
+            before any is loaded, and a ``ValueError`` is raised if one is
+            unsigned or changed. Without a key a ``UserWarning`` is emitted.
 
         Returns
         -------
         dict
             Mapping of model name to loaded Pipeline.
         """
-        import os
-        import joblib
-
-        if not os.path.isdir(path):
-            raise FileNotFoundError(f"Directory not found: {path}")
-
-        for filename in os.listdir(path):
-            if filename.endswith(".joblib"):
-                name = filename[:-7]  # strip .joblib
-                filepath = os.path.join(path, filename)
-                self.models[name] = joblib.load(filepath)
-                logger.info("Loaded %s from %s", name, filepath)
-
+        self.models.update(_persistence.load_models(path, key))
         return self.models

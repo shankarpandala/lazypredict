@@ -92,7 +92,7 @@ All `LazyClassifier`, `LazyRegressor`, and `LazyForecaster` share these options:
 |-----------|------|---------|-------------|
 | `verbose` | int | 0 | Verbosity level (0 = silent) |
 | `ignore_warnings` | bool | True | Suppress per-model errors and warnings |
-| `custom_metric` | callable | None | Extra metric `f(y_true, y_pred)` |
+| `custom_metric` | callable | None | Extra metric `f(y_true, y_pred)`; classifiers and regressors also accept a list, and add `CV Mean`/`CV Std` columns with `cv` |
 | `predictions` | bool | False | Return per-model predictions DataFrame |
 | `random_state` | int | 42 | Random seed |
 | `cv` | int or None | None | Cross-validation folds (≥ 2) |
@@ -105,16 +105,19 @@ Classifier/Regressor-only:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `classifiers` / `regressors` | str or list | `'all'` | Model names (exact, case-sensitive) and/or estimator classes; unknown names raise `ValueError` |
+| `classifiers` / `regressors` | str or list | `'all'` | Model names (exact, case-sensitive), categories (scikit-learn modules such as `'linear_model'`, `'tree'`, `'svm'`, and `'boosting'`) and/or estimator classes; unknown names raise `ValueError` |
+| `exclude_classifiers` / `exclude_regressors` | str, class or list | None | Models, categories or classes to leave out; unknown names raise `ValueError` |
 | `categorical_encoder` | str | `'onehot'` | Encoder: `'onehot'`, `'ordinal'`, `'target'`, `'binary'` |
+| `tune` | bool | False | Tune top-k models after benchmarking (results in `tuned_scores_`, `tuned_params_`, `tuned_models_`) |
+| `tune_top_k` | int | 5 | Number of models to tune |
+| `tune_rank_by` | str or None | None | Score that ranks the models for `tune_top_k`, e.g. `'ROC AUC'` or `'RMSE CV Mean'` |
+| `tune_metric` | str, callable or None | None | scikit-learn scorer that tuning maximises, e.g. `'roc_auc'` (default: `'balanced_accuracy'` or `'r2'`) |
+| `tune_trials` | int | 50 | Optuna trials per model |
+| `tune_backend` | str | `'optuna'` | Tuning backend: `'optuna'`, `'sklearn'`, `'flaml'` |
 
 Numeric and boolean columns are imputed and scaled, `object`/`string`/`category`
 columns are encoded, and `datetime64` and `timedelta64` columns are converted to
 numbers (days since 1970 and seconds) and then imputed and scaled.
-| `tune` | bool | False | Tune top-k models after benchmarking (results in `tuned_scores_`, `tuned_params_`, `tuned_models_`) |
-| `tune_top_k` | int | 5 | Number of models to tune |
-| `tune_trials` | int | 50 | Optuna trials per model |
-| `tune_backend` | str | `'optuna'` | Tuning backend: `'optuna'`, `'sklearn'`, `'flaml'` |
 
 ---
 
@@ -129,6 +132,9 @@ models, predictions = reg.fit(X_train, X_test, y_train, y_test)
 # Predict with one model (NumPy arrays and DataFrames are both accepted)
 preds = reg.predict(X_test, model_name="RandomForestRegressor")
 
+# Class probabilities (LazyClassifier): a DataFrame with one column per class
+# probabilities = clf.predict_proba(X_test, model_name="RandomForestClassifier")
+
 # The fitted scikit-learn pipelines (preprocessor + estimator), keyed by name
 model_dict = reg.models
 rf = model_dict["RandomForestRegressor"]
@@ -139,10 +145,59 @@ Each pipeline was fitted on a DataFrame (NumPy input gets the column names
 pipeline directly when you have NumPy arrays. Calling `fit()` again replaces
 `models` and `errors` with the results of the new run.
 
+`reg.save_models(path)` stores the pipelines and `load_models(path)` restores
+them. Only load directories you trust, because `.joblib` files can run code when
+they are loaded; pass `key=` to both methods to
+[sign and verify the files](forecasting.md#saving-and-loading-models).
+
 Pandas `category`, `string` and `str` columns are encoded as categorical
 features, like `object` columns. `LazyClassifier` rejects continuous targets
 (use `LazyRegressor`) and warns when an integer target has more distinct
 values than half the samples.
+
+---
+
+## Comparing Models Statistically
+
+With `cv=`, every model is scored on the same folds. `compare_models()` tests
+whether the other models differ from the best one, or from a `baseline` you name:
+
+```python
+clf = LazyClassifier(cv=10)
+clf.fit(X_train, X_test, y_train, y_test)
+
+clf.compare_models()  # Balanced Accuracy (R-Squared for LazyRegressor)
+clf.compare_models(metric="ROC AUC", baseline="LogisticRegression")
+```
+
+The result has the `Difference` from the baseline, the `p-value` of a paired
+t-test corrected for overlapping training sets (Nadeau and Bengio, 2003), and an
+`Adjusted p-value` for the number of models (Holm). A large p-value does not
+show that two models are equally good, and picking the best model as the baseline
+from the same scores makes the p-values somewhat optimistic. The score of every
+fold is in `clf.cv_fold_scores_`.
+
+---
+
+## TabFM (Foundation Model)
+
+[TabFM](https://github.com/google-research/tabfm) is a pretrained model that uses
+the training data as context. Install it with `pip install lazypredict[tabfm]`
+(Python 3.11+) and select it by name:
+
+```python
+clf = LazyClassifier(classifiers=["TabFM", "RandomForestClassifier"])
+```
+
+!!! warning "Non-commercial weights"
+
+    The pretrained weights are licensed for **non-commercial, non-production use
+    only**, so `"all"` never includes TabFM. The first use downloads about 6.5 GB
+    for classification and as much for regression.
+
+A GPU (`use_gpu=True`) is strongly recommended. Most of the work happens in
+`predict()`, which `timeout` does not limit. `save_models()` does not store the
+weights; they are loaded again when needed.
 
 ---
 

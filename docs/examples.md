@@ -485,3 +485,6 @@ fcst2.load_models("./my_forecasters")
 # Use loaded models to forecast
 new_forecasts = fcst2.predict(y_history=y_train, horizon=20)
 ```
+
+Only load model files you trust: see
+[Saving and Loading Models](forecasting.md#saving-and-loading-models).

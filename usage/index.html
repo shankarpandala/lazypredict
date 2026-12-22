@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -57,7 +57,7 @@
     
       <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -628,6 +628,28 @@
     <span class="md-ellipsis">
       
         Getting Trained Model Objects
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#comparing-models-statistically" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparing Models Statistically
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tabfm-foundation-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TabFM (Foundation Model)
       
     </span>
   </a>
@@ -1216,6 +1238,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#comparing-models-statistically" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparing Models Statistically
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tabfm-foundation-model" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        TabFM (Foundation Model)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#gpu-acceleration" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1385,7 +1429,7 @@ and foundation models with a single call:</p>
 <td><code>custom_metric</code></td>
 <td>callable</td>
 <td>None</td>
-<td>Extra metric <code>f(y_true, y_pred)</code></td>
+<td>Extra metric <code>f(y_true, y_pred)</code>; classifiers and regressors also accept a list, and add <code>CV Mean</code>/<code>CV Std</code> columns with <code>cv</code></td>
 </tr>
 <tr>
 <td><code>predictions</code></td>
@@ -1446,7 +1490,13 @@ and foundation models with a single call:</p>
 <td><code>classifiers</code> / <code>regressors</code></td>
 <td>str or list</td>
 <td><code>'all'</code></td>
-<td>Model names (exact, case-sensitive) and/or estimator classes; unknown names raise <code>ValueError</code></td>
+<td>Model names (exact, case-sensitive), categories (scikit-learn modules such as <code>'linear_model'</code>, <code>'tree'</code>, <code>'svm'</code>, and <code>'boosting'</code>) and/or estimator classes; unknown names raise <code>ValueError</code></td>
+</tr>
+<tr>
+<td><code>exclude_classifiers</code> / <code>exclude_regressors</code></td>
+<td>str, class or list</td>
+<td>None</td>
+<td>Models, categories or classes to leave out; unknown names raise <code>ValueError</code></td>
 </tr>
 <tr>
 <td><code>categorical_encoder</code></td>
@@ -1454,15 +1504,47 @@ and foundation models with a single call:</p>
 <td><code>'onehot'</code></td>
 <td>Encoder: <code>'onehot'</code>, <code>'ordinal'</code>, <code>'target'</code>, <code>'binary'</code></td>
 </tr>
+<tr>
+<td><code>tune</code></td>
+<td>bool</td>
+<td>False</td>
+<td>Tune top-k models after benchmarking (results in <code>tuned_scores_</code>, <code>tuned_params_</code>, <code>tuned_models_</code>)</td>
+</tr>
+<tr>
+<td><code>tune_top_k</code></td>
+<td>int</td>
+<td>5</td>
+<td>Number of models to tune</td>
+</tr>
+<tr>
+<td><code>tune_rank_by</code></td>
+<td>str or None</td>
+<td>None</td>
+<td>Score that ranks the models for <code>tune_top_k</code>, e.g. <code>'ROC AUC'</code> or <code>'RMSE CV Mean'</code></td>
+</tr>
+<tr>
+<td><code>tune_metric</code></td>
+<td>str, callable or None</td>
+<td>None</td>
+<td>scikit-learn scorer that tuning maximises, e.g. <code>'roc_auc'</code> (default: <code>'balanced_accuracy'</code> or <code>'r2'</code>)</td>
+</tr>
+<tr>
+<td><code>tune_trials</code></td>
+<td>int</td>
+<td>50</td>
+<td>Optuna trials per model</td>
+</tr>
+<tr>
+<td><code>tune_backend</code></td>
+<td>str</td>
+<td><code>'optuna'</code></td>
+<td>Tuning backend: <code>'optuna'</code>, <code>'sklearn'</code>, <code>'flaml'</code></td>
+</tr>
 </tbody>
 </table>
 <p>Numeric and boolean columns are imputed and scaled, <code>object</code>/<code>string</code>/<code>category</code>
 columns are encoded, and <code>datetime64</code> and <code>timedelta64</code> columns are converted to
-numbers (days since 1970 and seconds) and then imputed and scaled.
-| <code>tune</code> | bool | False | Tune top-k models after benchmarking (results in <code>tuned_scores_</code>, <code>tuned_params_</code>, <code>tuned_models_</code>) |
-| <code>tune_top_k</code> | int | 5 | Number of models to tune |
-| <code>tune_trials</code> | int | 50 | Optuna trials per model |
-| <code>tune_backend</code> | str | <code>'optuna'</code> | Tuning backend: <code>'optuna'</code>, <code>'sklearn'</code>, <code>'flaml'</code> |</p>
+numbers (days since 1970 and seconds) and then imputed and scaled.</p>
 <hr />
 <h2 id="getting-trained-model-objects">Getting Trained Model Objects<a class="headerlink" href="#getting-trained-model-objects" title="Permanent link">&para;</a></h2>
 <p>Access the fitted model pipelines after calling <code>fit()</code>:</p>
@@ -1472,29 +1554,68 @@ numbers (days since 1970 and seconds) and then imputed and scaled.
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># Predict with one model (NumPy arrays and DataFrames are both accepted)</span>
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">preds</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">X_test</span><span class="p">,</span> <span class="n">model_name</span><span class="o">=</span><span class="s2">"RandomForestRegressor"</span><span class="p">)</span>
 </span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="c1"># The fitted scikit-learn pipelines (preprocessor + estimator), keyed by name</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">model_dict</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">models</span>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">rf</span> <span class="o">=</span> <span class="n">model_dict</span><span class="p">[</span><span class="s2">"RandomForestRegressor"</span><span class="p">]</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="c1"># Class probabilities (LazyClassifier): a DataFrame with one column per class</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="c1"># probabilities = clf.predict_proba(X_test, model_name="RandomForestClassifier")</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="c1"># The fitted scikit-learn pipelines (preprocessor + estimator), keyed by name</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="n">model_dict</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">models</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="n">rf</span> <span class="o">=</span> <span class="n">model_dict</span><span class="p">[</span><span class="s2">"RandomForestRegressor"</span><span class="p">]</span>
 </span></code></pre></div>
 <p>Each pipeline was fitted on a DataFrame (NumPy input gets the column names
 <code>feature_0</code>, <code>feature_1</code>, ...), so call <code>reg.predict()</code> rather than the
 pipeline directly when you have NumPy arrays. Calling <code>fit()</code> again replaces
 <code>models</code> and <code>errors</code> with the results of the new run.</p>
+<p><code>reg.save_models(path)</code> stores the pipelines and <code>load_models(path)</code> restores
+them. Only load directories you trust, because <code>.joblib</code> files can run code when
+they are loaded; pass <code>key=</code> to both methods to
+<a href="../forecasting/#saving-and-loading-models">sign and verify the files</a>.</p>
 <p>Pandas <code>category</code>, <code>string</code> and <code>str</code> columns are encoded as categorical
 features, like <code>object</code> columns. <code>LazyClassifier</code> rejects continuous targets
 (use <code>LazyRegressor</code>) and warns when an integer target has more distinct
 values than half the samples.</p>
 <hr />
+<h2 id="comparing-models-statistically">Comparing Models Statistically<a class="headerlink" href="#comparing-models-statistically" title="Permanent link">&para;</a></h2>
+<p>With <code>cv=</code>, every model is scored on the same folds. <code>compare_models()</code> tests
+whether the other models differ from the best one, or from a <code>baseline</code> you name:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">clf</span> <span class="o">=</span> <span class="n">LazyClassifier</span><span class="p">(</span><span class="n">cv</span><span class="o">=</span><span class="mi">10</span><span class="p">)</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">clf</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">clf</span><span class="o">.</span><span class="n">compare_models</span><span class="p">()</span>  <span class="c1"># Balanced Accuracy (R-Squared for LazyRegressor)</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">clf</span><span class="o">.</span><span class="n">compare_models</span><span class="p">(</span><span class="n">metric</span><span class="o">=</span><span class="s2">"ROC AUC"</span><span class="p">,</span> <span class="n">baseline</span><span class="o">=</span><span class="s2">"LogisticRegression"</span><span class="p">)</span>
+</span></code></pre></div>
+<p>The result has the <code>Difference</code> from the baseline, the <code>p-value</code> of a paired
+t-test corrected for overlapping training sets (Nadeau and Bengio, 2003), and an
+<code>Adjusted p-value</code> for the number of models (Holm). A large p-value does not
+show that two models are equally good, and picking the best model as the baseline
+from the same scores makes the p-values somewhat optimistic. The score of every
+fold is in <code>clf.cv_fold_scores_</code>.</p>
+<hr />
+<h2 id="tabfm-foundation-model">TabFM (Foundation Model)<a class="headerlink" href="#tabfm-foundation-model" title="Permanent link">&para;</a></h2>
+<p><a href="https://github.com/google-research/tabfm">TabFM</a> is a pretrained model that uses
+the training data as context. Install it with <code>pip install lazypredict[tabfm]</code>
+(Python 3.11+) and select it by name:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">clf</span> <span class="o">=</span> <span class="n">LazyClassifier</span><span class="p">(</span><span class="n">classifiers</span><span class="o">=</span><span class="p">[</span><span class="s2">"TabFM"</span><span class="p">,</span> <span class="s2">"RandomForestClassifier"</span><span class="p">])</span>
+</span></code></pre></div>
+<div class="admonition warning">
+<p class="admonition-title">Non-commercial weights</p>
+<p>The pretrained weights are licensed for <strong>non-commercial, non-production use
+only</strong>, so <code>"all"</code> never includes TabFM. The first use downloads about 6.5 GB
+for classification and as much for regression.</p>
+</div>
+<p>A GPU (<code>use_gpu=True</code>) is strongly recommended. Most of the work happens in
+<code>predict()</code>, which <code>timeout</code> does not limit. <code>save_models()</code> does not store the
+weights; they are loaded again when needed.</p>
+<hr />
 <h2 id="gpu-acceleration">GPU Acceleration<a class="headerlink" href="#gpu-acceleration" title="Permanent link">&para;</a></h2>
 <p>Enable GPU with <code>use_gpu=True</code>:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">clf</span> <span class="o">=</span> <span class="n">LazyClassifier</span><span class="p">(</span><span class="n">use_gpu</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">models</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">clf</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">reg</span> <span class="o">=</span> <span class="n">LazyRegressor</span><span class="p">(</span><span class="n">use_gpu</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">models</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">fcst</span> <span class="o">=</span> <span class="n">LazyForecaster</span><span class="p">(</span><span class="n">use_gpu</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">scores</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">fcst</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">clf</span> <span class="o">=</span> <span class="n">LazyClassifier</span><span class="p">(</span><span class="n">use_gpu</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">models</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">clf</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">reg</span> <span class="o">=</span> <span class="n">LazyRegressor</span><span class="p">(</span><span class="n">use_gpu</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="n">models</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="n">fcst</span> <span class="o">=</span> <span class="n">LazyForecaster</span><span class="p">(</span><span class="n">use_gpu</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="n">scores</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">fcst</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
 </span></code></pre></div>
 <p>Supported GPU backends:</p>
 <ul>
@@ -1509,11 +1630,11 @@ values than half the samples.</p>
 <hr />
 <h2 id="command-line-interface">Command-Line Interface<a class="headerlink" href="#command-line-interface" title="Permanent link">&para;</a></h2>
 <p>Lazy Predict ships a CLI for quick benchmarking from a CSV file:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="gp"># </span>Classification
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">lazypredict --task classification --input data.csv --target label</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="gp"># </span>Regression
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="go">lazypredict --task regression --input data.csv --target price --test-size 0.2</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="gp"># </span>Classification
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">lazypredict --task classification --input data.csv --target label</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="gp"># </span>Regression
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="go">lazypredict --task regression --input data.csv --target price --test-size 0.2</span>
 </span></code></pre></div>
 <p>Options:</p>
 <table>
@@ -1559,34 +1680,34 @@ target column or an invalid <code>--test-size</code>, so it can be used in scrip
 <hr />
 <h2 id="logging-configuration">Logging Configuration<a class="headerlink" href="#logging-configuration" title="Permanent link">&para;</a></h2>
 <p>Configure the <code>lazypredict</code> logger to control output:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="c1"># Show info-level messages from all models</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"lazypredict"</span><span class="p">)</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">)</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="c1"># Suppress everything</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"lazypredict"</span><span class="p">)</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">ERROR</span><span class="p">)</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>
-</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="c1"># Log to file</span>
-</span><span id="__span-7-10"><a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a><span class="n">handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">FileHandler</span><span class="p">(</span><span class="s2">"lazypredict.log"</span><span class="p">)</span>
-</span><span id="__span-7-11"><a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"lazypredict"</span><span class="p">)</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">handler</span><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="c1"># Show info-level messages from all models</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"lazypredict"</span><span class="p">)</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">INFO</span><span class="p">)</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="c1"># Suppress everything</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"lazypredict"</span><span class="p">)</span><span class="o">.</span><span class="n">setLevel</span><span class="p">(</span><span class="n">logging</span><span class="o">.</span><span class="n">ERROR</span><span class="p">)</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="c1"># Log to file</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a><span class="n">handler</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">FileHandler</span><span class="p">(</span><span class="s2">"lazypredict.log"</span><span class="p">)</span>
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="s2">"lazypredict"</span><span class="p">)</span><span class="o">.</span><span class="n">addHandler</span><span class="p">(</span><span class="n">handler</span><span class="p">)</span>
 </span></code></pre></div>
 <hr />
 <h2 id="mlflow-integration">MLflow Integration<a class="headerlink" href="#mlflow-integration" title="Permanent link">&para;</a></h2>
 <p>Enable automatic experiment tracking by setting <code>MLFLOW_TRACKING_URI</code> before running:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MLFLOW_TRACKING_URI"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"sqlite:///mlflow.db"</span>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
-</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="n">reg</span> <span class="o">=</span> <span class="n">LazyRegressor</span><span class="p">(</span><span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="n">models</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
-</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="c1"># Metrics and model artifacts are automatically logged to MLflow</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"MLFLOW_TRACKING_URI"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"sqlite:///mlflow.db"</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">reg</span> <span class="o">=</span> <span class="n">LazyRegressor</span><span class="p">(</span><span class="n">verbose</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">ignore_warnings</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="n">models</span><span class="p">,</span> <span class="n">predictions</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">fit</span><span class="p">(</span><span class="n">X_train</span><span class="p">,</span> <span class="n">X_test</span><span class="p">,</span> <span class="n">y_train</span><span class="p">,</span> <span class="n">y_test</span><span class="p">)</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="c1"># Metrics and model artifacts are automatically logged to MLflow</span>
 </span></code></pre></div>
 <p>Each model is logged as its own run, nested under the active run when you
 wrap the call in <code>mlflow.start_run()</code>. Fitted pipelines are logged as run
 artifacts but not registered in the model registry, and <code>mlflow.autolog()</code> is
 not enabled for you.</p>
 <p>View results in the MLflow UI:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="go">mlflow ui</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="go">mlflow ui</span>
 </span></code></pre></div>
 <p>For Databricks, MLflow tracking is configured automatically from the environment.</p>
 
@@ -1680,7 +1801,7 @@ not enabled for you.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.top", "navigation.indexes", "toc.follow", "search.suggest", "search.highlight", "search.share", "content.code.copy", "content.code.annotate", "content.tabs.link", "content.action.edit", "content.action.view"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

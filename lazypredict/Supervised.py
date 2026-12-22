@@ -32,6 +32,7 @@ from sklearn.utils.multiclass import type_of_target
 # Re-export from submodules for backward compatibility
 from lazypredict._base import (  # noqa: F401
     LazyEstimator,
+    _exclude_estimators,
     _resolve_estimators,
     _validate_fit_inputs,
     _validate_init_params,
@@ -43,6 +44,7 @@ from lazypredict.config import (
 )
 from lazypredict._timeout import time_limit  # noqa: F401  (backward compatibility)
 from lazypredict.exceptions import TimeoutException  # noqa: F401
+from lazypredict.foundation import TABFM_AVAILABLE, TabFMClassifier, TabFMRegressor
 from lazypredict.integrations.mlflow import (  # noqa: F401
     MLFLOW_AVAILABLE,
     is_mlflow_tracking_enabled,
@@ -173,6 +175,11 @@ if _INTERPRET_AVAILABLE:
     CLASSIFIERS.append(("ExplainableBoostingClassifier", ExplainableBoostingClassifier))
     REGRESSORS.append(("ExplainableBoostingRegressor", ExplainableBoostingRegressor))
 
+# Selectable by name, but never part of "all": the pretrained weights are
+# several GB and licensed for non-commercial use only.
+OPT_IN_CLASSIFIERS: List[Tuple[str, Any]] = [("TabFM", TabFMClassifier)] if TABFM_AVAILABLE else []
+OPT_IN_REGRESSORS: List[Tuple[str, Any]] = [("TabFM", TabFMRegressor)] if TABFM_AVAILABLE else []
+
 # Backward-compatible aliases for removed_ lists
 removed_classifiers = list(_REMOVED_CLASSIFIERS)
 removed_regressors = list(_REMOVED_REGRESSORS)
@@ -260,6 +267,15 @@ class LazyClassifier(LazyEstimator):
         Maximum seconds per model tuning.
     tune_backend : str, optional (default='optuna')
         Tuning backend: ``'optuna'``, ``'sklearn'``, or ``'flaml'``.
+    exclude_classifiers : str, type, list or None, optional (default=None)
+        Models to leave out: a name or class, or a list of them. Unknown names
+        raise a ``ValueError``.
+    tune_rank_by : str or None, optional (default=None)
+        Score column that decides which ``tune_top_k`` models are tuned, e.g.
+        ``"ROC AUC"`` or ``"F1 Score CV Mean"`` (``CV Mean`` columns need ``cv``), or the
+        name of ``custom_metric``. Lower is better for RMSE and for metrics
+        named ``*_error``, ``*_loss`` or ``*_deviance``, higher otherwise.
+        None uses ``"Balanced Accuracy"``.
 
     Examples
     --------
@@ -273,6 +289,8 @@ class LazyClassifier(LazyEstimator):
     >>> clf = LazyClassifier(verbose=0, ignore_warnings=True, custom_metric=None)
     >>> models, predictions = clf.fit(X_train, X_test, y_train, y_test)
     """
+
+    _comparison_metric = "Balanced Accuracy"
 
     def __init__(
         self,
@@ -294,6 +312,8 @@ class LazyClassifier(LazyEstimator):
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        exclude_classifiers: Union[None, str, type, List] = None,
+        tune_rank_by: Optional[str] = None,
     ):
         super().__init__(
             verbose=verbose,
@@ -313,8 +333,10 @@ class LazyClassifier(LazyEstimator):
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
             tune_backend=tune_backend,
+            tune_rank_by=tune_rank_by,
         )
         self.classifiers = classifiers
+        self.exclude_classifiers = exclude_classifiers
 
     def _estimator_step_name(self) -> str:
         return "classifier"
@@ -340,9 +362,29 @@ class LazyClassifier(LazyEstimator):
                 )
 
     def _get_estimator_list(self) -> List[Tuple[str, Any]]:
+        available = CLASSIFIERS if self.classifiers == "all" else CLASSIFIERS + OPT_IN_CLASSIFIERS
         return _use_perpetual_wrapper(
-            _resolve_estimators(self.classifiers, CLASSIFIERS, "classifier"), _PERPETUAL_CLASSIFIER
+            _resolve_estimators(self.classifiers, available, "classifier"), _PERPETUAL_CLASSIFIER
         )
+
+    def _exclude(self, estimators: List[Tuple[str, Any]]) -> List[Tuple[str, Any]]:
+        return _exclude_estimators(
+            estimators, self.exclude_classifiers, CLASSIFIERS + OPT_IN_CLASSIFIERS, "classifier"
+        )
+
+    def _metric_columns(self) -> List[str]:
+        return ["Accuracy", "Balanced Accuracy", "ROC AUC", "F1 Score", "Precision", "Recall"]
+
+    def _fold_scores(self, cv_results: Dict[str, Any]) -> Dict[str, np.ndarray]:
+        keys = {
+            "Accuracy": "test_accuracy",
+            "Balanced Accuracy": "test_balanced_accuracy",
+            "ROC AUC": "test_roc_auc",
+            "F1 Score": "test_f1_weighted",
+            "Precision": "test_precision_weighted",
+            "Recall": "test_recall_weighted",
+        }
+        return {name: cv_results[key] for name, key in keys.items() if key in cv_results}
 
     def _tune_scoring(self) -> str:
         return "balanced_accuracy"
@@ -529,6 +571,15 @@ class LazyRegressor(LazyEstimator):
         Maximum seconds per model tuning.
     tune_backend : str, optional (default='optuna')
         Tuning backend: ``'optuna'``, ``'sklearn'``, or ``'flaml'``.
+    exclude_regressors : str, type, list or None, optional (default=None)
+        Models to leave out: a name or class, or a list of them. Unknown names
+        raise a ``ValueError``.
+    tune_rank_by : str or None, optional (default=None)
+        Score column that decides which ``tune_top_k`` models are tuned, e.g.
+        ``"RMSE"`` or ``"R-Squared CV Mean"`` (``CV Mean`` columns need ``cv``), or the
+        name of ``custom_metric``. Lower is better for RMSE and for metrics
+        named ``*_error``, ``*_loss`` or ``*_deviance``, higher otherwise.
+        None uses ``"Adjusted R-Squared"``.
 
     Examples
     --------
@@ -545,6 +596,8 @@ class LazyRegressor(LazyEstimator):
     >>> reg = LazyRegressor(verbose=0, ignore_warnings=False, custom_metric=None)
     >>> models, predictions = reg.fit(X_train, X_test, y_train, y_test)
     """
+
+    _comparison_metric = "R-Squared"
 
     def __init__(
         self,
@@ -566,6 +619,8 @@ class LazyRegressor(LazyEstimator):
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        exclude_regressors: Union[None, str, type, List] = None,
+        tune_rank_by: Optional[str] = None,
     ):
         super().__init__(
             verbose=verbose,
@@ -585,16 +640,33 @@ class LazyRegressor(LazyEstimator):
             tune_trials=tune_trials,
             tune_timeout=tune_timeout,
             tune_backend=tune_backend,
+            tune_rank_by=tune_rank_by,
         )
         self.regressors = regressors
+        self.exclude_regressors = exclude_regressors
 
     def _estimator_step_name(self) -> str:
         return "regressor"
 
     def _get_estimator_list(self) -> List[Tuple[str, Any]]:
+        available = REGRESSORS if self.regressors == "all" else REGRESSORS + OPT_IN_REGRESSORS
         return _use_perpetual_wrapper(
-            _resolve_estimators(self.regressors, REGRESSORS, "regressor"), _PERPETUAL_REGRESSOR
+            _resolve_estimators(self.regressors, available, "regressor"), _PERPETUAL_REGRESSOR
         )
+
+    def _exclude(self, estimators: List[Tuple[str, Any]]) -> List[Tuple[str, Any]]:
+        return _exclude_estimators(
+            estimators, self.exclude_regressors, REGRESSORS + OPT_IN_REGRESSORS, "regressor"
+        )
+
+    def _metric_columns(self) -> List[str]:
+        return ["Adjusted R-Squared", "R-Squared", "RMSE"]
+
+    def _fold_scores(self, cv_results: Dict[str, Any]) -> Dict[str, np.ndarray]:
+        return {
+            "R-Squared": cv_results["test_r2"],
+            "RMSE": np.sqrt(-cv_results["test_neg_mean_squared_error"]),
+        }
 
     def _tune_scoring(self) -> str:
         return "r2"

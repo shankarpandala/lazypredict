@@ -59,3 +59,49 @@ def test_all_and_empty_selection(binary_data):
     scores, _ = clf.fit(*binary_data)
     assert scores.empty
     assert len(LazyClassifier()._get_estimator_list()) > 10
+
+
+@pytest.mark.parametrize(
+    "excluded",
+    [
+        "LogisticRegression",
+        LogisticRegression,
+        ["LogisticRegression"],
+        [LogisticRegression, "SVC"],  # excluding a model that was not selected is fine
+    ],
+)
+def test_exclude_by_name_or_class(binary_data, excluded):
+    selection = ["LogisticRegression", "DecisionTreeClassifier"]
+    clf = LazyClassifier(classifiers=selection, exclude_classifiers=excluded)
+    scores, _ = clf.fit(*binary_data)
+    assert list(scores.index) == ["DecisionTreeClassifier"]
+
+
+def test_exclude_from_all_runs_before_max_models(binary_data):
+    first, second = (name for name, _ in LazyRegressor()._get_estimator_list()[:2])
+    seen = []
+    LazyRegressor(
+        exclude_regressors=first, max_models=1, progress_callback=lambda name, *_: seen.append(name)
+    ).fit(*binary_data)
+    assert seen == [second]
+
+
+@pytest.mark.parametrize(
+    "excluded, message",
+    [
+        (["LogisticRegresion"], "did you mean 'LogisticRegression'"),
+        ("all", "would leave no classifier"),
+        ([LogisticRegression()], "not instances"),
+    ],
+)
+def test_invalid_exclusions_raise(binary_data, excluded, message):
+    with pytest.raises(ValueError, match=message):
+        LazyClassifier(exclude_classifiers=excluded).fit(*binary_data)
+
+
+def test_user_defined_classes_can_be_excluded_by_name(binary_data):
+    class MyModel(LogisticRegression):
+        pass
+
+    clf = LazyClassifier(classifiers=[MyModel, "LinearSVC"], exclude_classifiers="MyModel")
+    assert list(clf.fit(*binary_data)[0].index) == ["LinearSVC"]

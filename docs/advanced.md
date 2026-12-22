@@ -50,6 +50,17 @@ column instead of aborting the others. Models without a search space (for
 example `LassoCV`, which tunes its own regularisation) are listed as
 `"no search space"`.
 
+By default the models with the best `Balanced Accuracy` or `Adjusted R-Squared` on
+the test set are tuned. Use `tune_rank_by` to rank them by another score, for
+example a cross-validated one that leaves the test set untouched:
+
+```python
+clf = LazyClassifier(cv=5, tune=True, tune_top_k=3, tune_rank_by="ROC AUC CV Mean")
+```
+
+Lower is better for RMSE and for metrics named `*_error`, `*_loss` or
+`*_deviance`; higher is better for everything else, including a `custom_metric`.
+
 ### Time Series
 
 ```python

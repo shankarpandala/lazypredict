@@ -69,6 +69,15 @@ Add the Google TimesFM foundation model (installs `timesfm[torch]`):
 pip install lazypredict[timeseries,foundation]
 ```
 
+### TabFM (tabular foundation model)
+
+Python 3.11+. The pretrained weights are for non-commercial use only; see
+[TabFM](usage.md#tabfm-foundation-model).
+
+```console
+pip install lazypredict[tabfm]
+```
+
 ### MLflow experiment tracking
 
 ```console

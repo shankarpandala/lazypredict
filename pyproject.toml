@@ -67,6 +67,10 @@ deeplearning = [
 foundation = [
     "timesfm[torch]>=2.0",
 ]
+tabfm = [
+    "tabfm[pytorch]>=1.0.1; python_version >= '3.11'",
+    "safetensors",
+]
 tune = [
     "optuna>=3.0",
 ]

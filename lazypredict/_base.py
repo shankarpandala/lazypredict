@@ -177,11 +177,40 @@ def _resolve_estimators(
             hints.append(f"{name!r} (did you mean {close[0]!r}?)" if close else repr(name))
         raise ValueError(
             f"Unknown {kind} name(s): {', '.join(hints)}. Names are case-sensitive; "
-            "models from optional packages (xgboost, lightgbm, catboost, statsmodels, "
-            "pmdarima, torch, ...) are only available when those packages are "
+            "models from optional packages (xgboost, lightgbm, catboost, tabfm, "
+            "statsmodels, pmdarima, torch, ...) are only available when those packages are "
             f"installed. Available: {sorted(by_name)}"
         )
     return list(resolved.items())
+
+
+def _exclude_estimators(
+    estimators: List[Tuple[str, Any]],
+    excluded: Union[None, str, type, List[Any]],
+    available: List[Tuple[str, Any]],
+    kind: str,
+) -> List[Tuple[str, Any]]:
+    """Drop the *excluded* names and classes from *estimators*.
+
+    As in :func:`_resolve_estimators`, unknown names raise: a typo would
+    otherwise train a model that was meant to be skipped.
+    """
+    if excluded is None:
+        return estimators
+    if isinstance(excluded, str) and excluded == "all":
+        raise ValueError(f"Excluding 'all' would leave no {kind} to train.")
+    if isinstance(excluded, (str, type)):
+        excluded = [excluded]
+    resolved = _resolve_estimators(excluded, available + estimators, kind)
+    names = {name for name, _ in resolved}
+    classes = [item for item in excluded if isinstance(item, type)]
+    return [(name, cls) for name, cls in estimators if name not in names and cls not in classes]
+
+
+def _lower_is_better(metric: str) -> bool:
+    """Whether a scores column is an error, by scikit-learn's naming convention."""
+    metric = metric[: -len(" CV Mean")] if metric.endswith(" CV Mean") else metric
+    return metric == "RMSE" or metric.endswith(("_error", "_loss", "_deviance"))
 
 
 def _auto_convert_inputs(*args):
@@ -197,6 +226,9 @@ class LazyEstimator:
     Subclasses must implement ``_get_estimator_list``, ``_compute_metrics``,
     ``_build_scores_dataframe``, and ``_estimator_step_name``.
     """
+
+    # Default metric of compare_models().
+    _comparison_metric = ""
 
     def __init__(
         self,
@@ -218,6 +250,7 @@ class LazyEstimator:
         tune_trials: int = 50,
         tune_timeout: Optional[Union[int, float]] = None,
         tune_backend: str = "optuna",
+        tune_rank_by: Optional[str] = None,
     ):
         _validate_init_params(cv, timeout, categorical_encoder, custom_metric, n_jobs)
         if max_models is not None and (not isinstance(max_models, int) or max_models < 1):
@@ -247,9 +280,16 @@ class LazyEstimator:
         self.tune_trials = tune_trials
         self.tune_timeout = tune_timeout
         self.tune_backend = tune_backend
+        if tune_rank_by is not None and tune_rank_by not in self._rankable_columns():
+            raise ValueError(
+                f"tune_rank_by must be one of {self._rankable_columns()}, got {tune_rank_by!r}"
+                + ("" if self.cv else " (the 'CV Mean' columns need cv=)")
+            )
+        self.tune_rank_by = tune_rank_by
         self.tuned_scores_: Optional[Any] = None
         self.tuned_params_: Dict[str, Dict[str, Any]] = {}
         self.tuned_models_: Dict[str, Pipeline] = {}
+        self.cv_fold_scores_: Dict[str, Dict[str, np.ndarray]] = {}
         self._feature_columns: Optional[List[Any]] = None
         self.mlflow_enabled = setup_mlflow()
 
@@ -268,6 +308,18 @@ class LazyEstimator:
         raise NotImplementedError
 
     def _estimator_step_name(self) -> str:
+        raise NotImplementedError
+
+    def _exclude(self, estimators: List[Tuple[str, Any]]) -> List[Tuple[str, Any]]:
+        """Drop the models the user excluded."""
+        raise NotImplementedError
+
+    def _metric_columns(self) -> List[str]:
+        """Score columns for the test set."""
+        raise NotImplementedError
+
+    def _fold_scores(self, cv_results: Dict[str, Any]) -> Dict[str, np.ndarray]:
+        """Per-fold scores keyed by metric column name."""
         raise NotImplementedError
 
     def _validate_target(self, y_train: Any) -> None:
@@ -322,6 +374,7 @@ class LazyEstimator:
         # Results of a previous fit() must not leak into this one.
         self.models = {}
         self.errors = {}
+        self.cv_fold_scores_ = {}
         self.tuned_scores_ = None
         self.tuned_params_ = {}
         self.tuned_models_ = {}
@@ -385,6 +438,8 @@ class LazyEstimator:
                     len([n for n in cuml_models if n not in existing_names]),
                 )
 
+        estimator_list = self._exclude(estimator_list)
+
         # Apply max_models limit
         if self.max_models is not None:
             estimator_list = estimator_list[: self.max_models]
@@ -436,6 +491,7 @@ class LazyEstimator:
                         predictions_dict[name] = pipe.predict(X_test)
                 except Exception as exc:
                     metrics = None
+                    self.cv_fold_scores_.pop(name, None)
                     self.errors[name] = exc
                     if isinstance(exc, TimeoutException):
                         logger.info("%s skipped: %s", name, exc)
@@ -482,6 +538,15 @@ class LazyEstimator:
         """Return the scoring metric string for tuning. Override in subclasses."""
         raise NotImplementedError
 
+    def _rankable_columns(self) -> List[str]:
+        """Score columns that ``tune_rank_by`` accepts."""
+        columns = self._metric_columns()
+        if self.cv:
+            columns += [name for name in self._cv_column_names() if name.endswith(" CV Mean")]
+        if self.custom_metric is not None:
+            columns.append(metric_name(self.custom_metric))
+        return columns
+
     def _run_tuning(
         self,
         scores: pd.DataFrame,
@@ -497,6 +562,13 @@ class LazyEstimator:
         """
         from lazypredict.tuning import tune_top_k
 
+        if self.tune_rank_by is not None:
+            scores = scores.sort_values(
+                self.tune_rank_by,
+                ascending=_lower_is_better(self.tune_rank_by),
+                na_position="last",
+                kind="stable",
+            )
         scoring = self._tune_scoring()
         logger.info(
             "Tuning top %d models with %s backend (%d trials each)...",
@@ -634,13 +706,73 @@ class LazyEstimator:
             cv_results = cross_validate(
                 pipe, X_train, y_train,
                 cv=self.cv, scoring=scoring,
-                n_jobs=self.n_jobs, error_score=np.nan,
+                n_jobs=1 if getattr(pipe.steps[-1][1], "_serial_cv", False) else self.n_jobs,
+                error_score=np.nan,
             )
+            self.cv_fold_scores_[name] = self._fold_scores(cv_results)
             return self._process_cv_results(cv_results, X_train)
         except Exception as cv_exc:
             if not self.ignore_warnings:
                 logger.warning("Cross-validation failed for %s: %s", name, cv_exc)
             return {key: np.nan for key in self._cv_column_names()}
+
+    def compare_models(
+        self, metric: Optional[str] = None, baseline: Optional[str] = None
+    ) -> pd.DataFrame:
+        """Test whether models differ significantly in cross-validation.
+
+        Every model was scored on the same folds, so their scores are compared
+        in pairs with the corrected t-test of Nadeau and Bengio (2003), which
+        accounts for the overlap between the training sets. The p-values are
+        adjusted for the number of models with Holm's method.
+
+        Parameters
+        ----------
+        metric : str or None, optional (default=None)
+            Score to compare, e.g. ``"ROC AUC"`` or ``"RMSE"``. None uses
+            ``"Balanced Accuracy"`` or ``"R-Squared"``.
+        baseline : str or None, optional (default=None)
+            Model that the others are compared with. None uses the model with
+            the best mean score.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per other model, best first: ``Mean``, ``Difference``
+            (model minus baseline), ``p-value`` and ``Adjusted p-value``.
+            ``attrs["baseline"]`` and ``attrs["metric"]`` hold the choices made.
+
+        Notes
+        -----
+        A large p-value does not show that two models are equally good: with
+        few folds only large differences can be detected. Choosing the best
+        model as the baseline from the same scores makes the p-values
+        somewhat optimistic; name a baseline in advance to avoid this.
+        """
+        from lazypredict.comparison import compare_fold_scores
+
+        if not self.cv_fold_scores_:
+            raise ValueError("No cross-validation scores: create the estimator with cv= and call fit().")
+        available = sorted({name for folds in self.cv_fold_scores_.values() for name in folds})
+        metric = metric or self._comparison_metric
+        if metric not in available:
+            raise ValueError(f"metric must be one of {available}, got {metric!r}")
+        folds = {
+            name: scores[metric]
+            for name, scores in self.cv_fold_scores_.items()
+            if metric in scores and not np.isnan(scores[metric]).any()
+        }
+        if not folds:
+            raise ValueError(f"No model has a {metric} score for every fold.")
+        means = pd.Series({name: values.mean() for name, values in folds.items()})
+        ranking = means.sort_values(ascending=_lower_is_better(metric), kind="stable").index
+        if baseline is None:
+            baseline = ranking[0]
+        elif baseline not in folds:
+            raise ValueError(f"baseline must be one of {list(ranking)}, got {baseline!r}")
+        result = compare_fold_scores({name: folds[name] for name in ranking}, baseline)
+        result.attrs = {"baseline": baseline, "metric": metric}
+        return result
 
     def _cv_column_names(self) -> List[str]:
         """Return the CV column names for null-filling on failure."""

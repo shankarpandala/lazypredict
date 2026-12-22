@@ -149,3 +149,17 @@
     options:
       show_root_heading: true
       show_source: false
+
+## `lazypredict.comparison`
+
+::: lazypredict.comparison
+    options:
+      show_root_heading: true
+      show_source: true
+
+## `lazypredict.foundation`
+
+::: lazypredict.foundation
+    options:
+      show_root_heading: true
+      show_source: true

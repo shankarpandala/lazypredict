@@ -6,7 +6,8 @@ from sklearn.linear_model import LogisticRegression, Ridge
 
 import lazypredict.tuning as tuning
 from lazypredict.search_spaces import SEARCH_SPACES
-from lazypredict.Supervised import LazyClassifier, LazyRegressor
+from lazypredict.Supervised import CLASSIFIERS, LazyClassifier, LazyRegressor
+from lazypredict.tuning import _FLAML_LEARNERS, _accepted_params
 
 pytest.importorskip("optuna")
 
@@ -121,6 +122,26 @@ def test_flaml_defaults_as_best_config_count_as_tuned():
     assert row["Status"] == "tuned"
     assert 0 < row["Best Score"] <= 1
     assert "LogisticRegression" in clf.tuned_models_
+
+
+def test_flaml_logistic_regression_drops_removed_parameters():
+    # FLAML passes n_jobs and penalty to scikit-learn 1.10, which has neither.
+    class Model:
+        def __init__(self, tol=1.0, solver="auto"):
+            pass
+
+    params = {"tol": 0.1, "solver": "lbfgs", "n_jobs": -1, "penalty": "l2"}
+    assert _accepted_params(Model, params) == {"tol": 0.1, "solver": "lbfgs"}
+
+
+def test_flaml_tunes_every_learner():
+    pytest.importorskip("flaml.automl")
+    names = [name for name, _ in CLASSIFIERS if name in _FLAML_LEARNERS]
+    clf = LazyClassifier(classifiers=names, tune=True, tune_backend="flaml", tune_top_k=len(names),
+                         tune_trials=2, tune_timeout=5, n_jobs=1)
+    clf.fit(*_split(load_breast_cancer, 200))
+    assert (clf.tuned_scores_["Status"] == "tuned").all(), clf.tuned_scores_
+    assert set(clf.tuned_models_) == set(names)
 
 
 def test_flaml_task_detection_covers_catboost_style_classifiers():

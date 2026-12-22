@@ -4,6 +4,7 @@ Provides Optuna-based and sklearn-based tuning backends for both
 supervised models and time series forecasters.
 """
 
+import inspect
 import logging
 import time
 import warnings
@@ -261,6 +262,29 @@ def _flaml_loss(scoring: Any):
     return loss
 
 
+def _accepted_params(model_class: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    """The *params* that the constructor of *model_class* has."""
+    known = inspect.signature(model_class).parameters
+    return {key: value for key, value in params.items() if key in known}
+
+
+def _flaml_logistic_regression() -> Any:
+    """FLAML's L2 logistic regression without parameters scikit-learn removed.
+
+    FLAML (2.8 at least) compares version strings alphabetically, so it takes
+    scikit-learn 1.10 for older than 1.8 and passes ``n_jobs`` and ``penalty``,
+    which no longer exist. L2 is the default penalty in every version.
+    """
+    from flaml.automl.model import LRL2Classifier
+    from sklearn.linear_model import LogisticRegression
+
+    class LogisticRegressionLearner(LRL2Classifier):
+        def config2params(self, config: dict) -> dict:
+            return _accepted_params(LogisticRegression, super().config2params(config))
+
+    return LogisticRegressionLearner
+
+
 def _is_classifier_class(model_class: Any) -> bool:
     """Whether *model_class* is a classifier, including CatBoost's."""
     from sklearn.base import ClassifierMixin
@@ -300,6 +324,9 @@ def tune_supervised_flaml(
         return {}, float("nan")
 
     automl = AutoML()
+    if learner == "lrl2":
+        learner = "logistic_regression"
+        automl.add_learner(learner, _flaml_logistic_regression())
     settings = {
         "task": "classification" if _is_classifier_class(model_class) else "regression",
         "metric": _flaml_loss(scoring),

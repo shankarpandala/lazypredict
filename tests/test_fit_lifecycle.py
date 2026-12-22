@@ -147,7 +147,7 @@ def test_one_column_dataframe_target_with_predictions():
     assert len(scores) == 2 and predictions.shape == (len(X) - 300, 2)
 
 
-def test_dataframe_after_numpy_fit_is_matched_by_position(frames):
+def test_dataframe_after_numpy_fit_is_matched_by_position(frames, tmp_path):
     # Issue #629: the pipelines expect feature_i names after a NumPy fit.
     X_train, X_test, y_train, y_test = frames
     clf = LazyClassifier(classifiers=["LogisticRegression"])
@@ -155,3 +155,11 @@ def test_dataframe_after_numpy_fit_is_matched_by_position(frames):
     from_frame = clf.predict(X_test)["LogisticRegression"]
     from_array = clf.predict(X_test.to_numpy())["LogisticRegression"]
     np.testing.assert_array_equal(from_frame, from_array)
+
+    clf.save_models(str(tmp_path))
+    fresh = LazyClassifier()
+    fresh.load_models(str(tmp_path))
+    np.testing.assert_array_equal(fresh.predict(X_test)["LogisticRegression"], from_array)
+
+    named = X_test.set_axis([f"feature_{i}" for i in range(X_test.shape[1])], axis=1)
+    np.testing.assert_array_equal(fresh.predict(named.iloc[:, ::-1])["LogisticRegression"], from_array)

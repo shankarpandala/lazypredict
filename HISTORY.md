@@ -4,6 +4,8 @@ title: History
 
 # 0.4.1 (unreleased)
 
+-   Models trained on NumPy arrays accept DataFrames after `load_models()`
+    and preserve matching `feature_i` names when columns are reordered
 -   `predict()` and `explain()` take `tuned=True` to use `tuned_models_`, with the
     same NumPy-to-DataFrame conversion as the benchmarked models (#631)
 -   `datetime64` and `timedelta64` feature columns are used (as days since 1970

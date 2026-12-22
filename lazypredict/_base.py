@@ -930,27 +930,26 @@ class LazyEstimator:
 
     def _to_frame(self, X: Any) -> pd.DataFrame:
         """Convert array-like input to a DataFrame with the training column names."""
+        fitted = self._feature_columns
+        if fitted is None and self.models:
+            # Models loaded with load_models(): ask the fitted pipeline.
+            first = next(iter(self.models.values()))
+            fitted = getattr(first, "feature_names_in_", None)
         if isinstance(X, pd.DataFrame):
             X = with_string_column_names(X)
-            fitted = self._feature_columns
             if (
                 fitted is not None
                 and len(X.columns) == len(fitted)
-                and list(X.columns) != list(fitted)
+                and set(X.columns) != set(fitted)
                 and all(column == f"feature_{i}" for i, column in enumerate(fitted))
             ):
-                # Fitted on arrays: columns are matched by position, as in fit().
+                # Match by position only when the frame lacks the fitted names.
                 X = X.set_axis(fitted, axis=1)
             return X
         X = np.asarray(X)
-        columns = self._feature_columns
-        if columns is None and self.models:
-            # Models loaded with load_models(): ask the fitted pipeline.
-            first = next(iter(self.models.values()))
-            columns = getattr(first, "feature_names_in_", None)
-        if columns is None or len(columns) != X.shape[1]:
-            columns = [f"feature_{i}" for i in range(X.shape[1])]
-        return pd.DataFrame(X, columns=columns).infer_objects()
+        if fitted is None or len(fitted) != X.shape[1]:
+            fitted = [f"feature_{i}" for i in range(X.shape[1])]
+        return pd.DataFrame(X, columns=fitted).infer_objects()
 
     def provide_models(
         self,

@@ -175,4 +175,4 @@ def test_forecaster_keeps_models_when_tracking_fails(fake_mlflow, monkeypatch):
 def test_estimator_hyperparameters_are_logged(fake_mlflow):
     LazyClassifier(classifiers=["LogisticRegression"]).fit(*_split())
     logged = [c[1] for c in fake_mlflow.calls if c[0] == "log_params"]
-    assert logged and logged[0]["C"] == "1.0"
+    assert logged and logged[0]["max_iter"] == "100"

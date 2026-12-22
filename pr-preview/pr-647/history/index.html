@@ -1045,10 +1045,15 @@
 <li><code>PerpetualBooster</code> works with current scikit-learn versions, and is trained
     with a regression objective in <code>LazyRegressor</code> (#643)</li>
 <li>The "ROC AUC couldn't be calculated" warning names the model (#643)</li>
-<li><code>exclude_classifiers</code> and <code>exclude_regressors</code> leave models out by name or
-    class (#641, based on the proposal by wahajahmed010 in #646)</li>
+<li><code>exclude_classifiers</code> and <code>exclude_regressors</code> leave models out by name,
+    class or category, and <code>classifiers</code> / <code>regressors</code> accept categories such as
+    <code>"linear_model"</code>, <code>"svm"</code> and <code>"boosting"</code> as well (#641, based on the proposal by wahajahmed010 in #646)</li>
 <li><code>tune_rank_by</code> chooses the score that decides which <code>tune_top_k</code> models are
     tuned (#644, based on the proposal by Mohammad Qodrati in #642)</li>
+<li><code>tune_metric</code> chooses the scorer that tuning maximises, <code>custom_metric</code>
+    accepts a list and is also computed in cross-validation, and
+    <code>LazyClassifier.predict_proba()</code> returns class probabilities (based on the
+    proposals by Mohammad Qodrati in #642)</li>
 <li><code>compare_models()</code> tests whether cross-validated models differ significantly,
     and <code>cv_fold_scores_</code> holds the score of every fold (#640)</li>
 <li>Google TabFM is available as <code>"TabFM"</code> with the <code>tabfm</code> extra. It is never

@@ -1429,7 +1429,7 @@ and foundation models with a single call:</p>
 <td><code>custom_metric</code></td>
 <td>callable</td>
 <td>None</td>
-<td>Extra metric <code>f(y_true, y_pred)</code></td>
+<td>Extra metric <code>f(y_true, y_pred)</code>; classifiers and regressors also accept a list, and add <code>CV Mean</code>/<code>CV Std</code> columns with <code>cv</code></td>
 </tr>
 <tr>
 <td><code>predictions</code></td>
@@ -1490,13 +1490,13 @@ and foundation models with a single call:</p>
 <td><code>classifiers</code> / <code>regressors</code></td>
 <td>str or list</td>
 <td><code>'all'</code></td>
-<td>Model names (exact, case-sensitive) and/or estimator classes; unknown names raise <code>ValueError</code></td>
+<td>Model names (exact, case-sensitive), categories (scikit-learn modules such as <code>'linear_model'</code>, <code>'tree'</code>, <code>'svm'</code>, and <code>'boosting'</code>) and/or estimator classes; unknown names raise <code>ValueError</code></td>
 </tr>
 <tr>
 <td><code>exclude_classifiers</code> / <code>exclude_regressors</code></td>
 <td>str, class or list</td>
 <td>None</td>
-<td>Models to leave out; unknown names raise <code>ValueError</code></td>
+<td>Models, categories or classes to leave out; unknown names raise <code>ValueError</code></td>
 </tr>
 <tr>
 <td><code>categorical_encoder</code></td>
@@ -1521,6 +1521,12 @@ and foundation models with a single call:</p>
 <td>str or None</td>
 <td>None</td>
 <td>Score that ranks the models for <code>tune_top_k</code>, e.g. <code>'ROC AUC'</code> or <code>'RMSE CV Mean'</code></td>
+</tr>
+<tr>
+<td><code>tune_metric</code></td>
+<td>str, callable or None</td>
+<td>None</td>
+<td>scikit-learn scorer that tuning maximises, e.g. <code>'roc_auc'</code> (default: <code>'balanced_accuracy'</code> or <code>'r2'</code>)</td>
 </tr>
 <tr>
 <td><code>tune_trials</code></td>
@@ -1548,9 +1554,12 @@ numbers (days since 1970 and seconds) and then imputed and scaled.</p>
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># Predict with one model (NumPy arrays and DataFrames are both accepted)</span>
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">preds</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">predict</span><span class="p">(</span><span class="n">X_test</span><span class="p">,</span> <span class="n">model_name</span><span class="o">=</span><span class="s2">"RandomForestRegressor"</span><span class="p">)</span>
 </span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>
-</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="c1"># The fitted scikit-learn pipelines (preprocessor + estimator), keyed by name</span>
-</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="n">model_dict</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">models</span>
-</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="n">rf</span> <span class="o">=</span> <span class="n">model_dict</span><span class="p">[</span><span class="s2">"RandomForestRegressor"</span><span class="p">]</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="c1"># Class probabilities (LazyClassifier): a DataFrame with one column per class</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="c1"># probabilities = clf.predict_proba(X_test, model_name="RandomForestClassifier")</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="c1"># The fitted scikit-learn pipelines (preprocessor + estimator), keyed by name</span>
+</span><span id="__span-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="n">model_dict</span> <span class="o">=</span> <span class="n">reg</span><span class="o">.</span><span class="n">models</span>
+</span><span id="__span-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="n">rf</span> <span class="o">=</span> <span class="n">model_dict</span><span class="p">[</span><span class="s2">"RandomForestRegressor"</span><span class="p">]</span>
 </span></code></pre></div>
 <p>Each pipeline was fitted on a DataFrame (NumPy input gets the column names
 <code>feature_0</code>, <code>feature_1</code>, ...), so call <code>reg.predict()</code> rather than the

@@ -1741,6 +1741,9 @@ example a cross-validated one that leaves the test set untouched:</p>
 </span></code></pre></div>
 <p>Lower is better for RMSE and for metrics named <code>*_error</code>, <code>*_loss</code> or
 <code>*_deviance</code>; higher is better for everything else, including a <code>custom_metric</code>.</p>
+<p><code>tune_metric</code> sets what the tuning itself maximises: a scikit-learn scorer name
+such as <code>"roc_auc"</code> or <code>"neg_mean_absolute_error"</code>, or a scorer from
+<code>make_scorer</code>. The default is <code>"balanced_accuracy"</code> or <code>"r2"</code>.</p>
 <h3 id="time-series">Time Series<a class="headerlink" href="#time-series" title="Permanent link">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">lazypredict.TimeSeriesForecasting</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyForecaster</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>

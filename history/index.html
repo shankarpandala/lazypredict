@@ -1054,6 +1054,7 @@
     accepts a list and is also computed in cross-validation, and
     <code>LazyClassifier.predict_proba()</code> returns class probabilities (based on the
     proposals by Mohammad Qodrati in #642)</li>
+<li><code>tune_backend="flaml"</code> tunes <code>LogisticRegression</code> again with scikit-learn 1.10</li>
 <li><code>compare_models()</code> tests whether cross-validated models differ significantly,
     and <code>cv_fold_scores_</code> holds the score of every fold (#640)</li>
 <li>Google TabFM is available as <code>"TabFM"</code> with the <code>tabfm</code> extra. It is never

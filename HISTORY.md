@@ -31,6 +31,7 @@ title: History
     accepts a list and is also computed in cross-validation, and
     `LazyClassifier.predict_proba()` returns class probabilities (based on the
     proposals by Mohammad Qodrati in #642)
+-   `tune_backend="flaml"` tunes `LogisticRegression` again with scikit-learn 1.10
 -   `compare_models()` tests whether cross-validated models differ significantly,
     and `cv_fold_scores_` holds the score of every fold (#640)
 -   Google TabFM is available as `"TabFM"` with the `tabfm` extra. It is never

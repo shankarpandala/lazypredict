@@ -12,6 +12,7 @@ from sklearn.base import clone
 from sklearn.pipeline import Pipeline
 from tqdm import tqdm
 
+from lazypredict import _persistence
 from lazypredict.config import (
     VALID_ENCODERS,
     get_cuml_models,
@@ -766,50 +767,45 @@ class LazyEstimator:
             raise ValueError(untrained_message)
         return self.models
 
-    def save_models(self, path: str) -> None:
+    def save_models(self, path: str, key: Optional[Union[str, bytes]] = None) -> None:
         """Save all fitted models to disk using joblib.
 
         Parameters
         ----------
         path : str
             Directory path to save models.
+        key : str or bytes, optional (default=None)
+            Secret used to sign the files (HMAC-SHA256, in ``.sig`` files), so
+            that ``load_models(path, key=...)`` can detect changed files.
         """
-        import os
-        import joblib
-
         if len(self.models) == 0:
             raise ValueError("No models have been fitted yet. Please call fit() first.")
+        _persistence.save_models(self.models, path, key)
 
-        os.makedirs(path, exist_ok=True)
-        for name, model in self.models.items():
-            filepath = os.path.join(path, f"{name}.joblib")
-            joblib.dump(model, filepath)
-            logger.info("Saved %s to %s", name, filepath)
-
-    def load_models(self, path: str) -> Dict[str, Pipeline]:
+    def load_models(
+        self, path: str, key: Optional[Union[str, bytes]] = None
+    ) -> Dict[str, Pipeline]:
         """Load models from disk.
+
+        Warnings
+        --------
+        ``.joblib`` files are pickles and can run arbitrary code when they are
+        loaded. Only load directories you trust. Use ``key`` to verify files
+        stored where others can write.
 
         Parameters
         ----------
         path : str
             Directory path containing saved models.
+        key : str or bytes, optional (default=None)
+            The secret given to :meth:`save_models`. Every file is verified
+            before any is loaded, and a ``ValueError`` is raised if one is
+            unsigned or changed. Without a key a ``UserWarning`` is emitted.
 
         Returns
         -------
         dict
             Mapping of model name to loaded Pipeline.
         """
-        import os
-        import joblib
-
-        if not os.path.isdir(path):
-            raise FileNotFoundError(f"Directory not found: {path}")
-
-        for filename in os.listdir(path):
-            if filename.endswith(".joblib"):
-                name = filename[:-7]  # strip .joblib
-                filepath = os.path.join(path, filename)
-                self.models[name] = joblib.load(filepath)
-                logger.info("Loaded %s from %s", name, filepath)
-
+        self.models.update(_persistence.load_models(path, key))
         return self.models

@@ -12,6 +12,16 @@ title: History
     after it (#632)
 -   Seasonal period detection is about 2-3x faster, with identical results
     (#636, thanks to dexhunter)
+-   `save_models(path, key=...)` signs the files and `load_models(path, key=...)`
+    verifies them before loading. Without a key, `load_models()` now warns that
+    `.joblib` files can run arbitrary code (#638, reported by Dilanka Kaushal
+    Hewage)
+-   `FixedThresholdClassifier`, `SelfTrainingClassifier`, `StackingClassifier` and
+    `TunedThresholdClassifierCV` are no longer in the default models: they need a
+    base estimator and always failed (#643)
+-   `PerpetualBooster` works with current scikit-learn versions, and is trained
+    with a regression objective in `LazyRegressor` (#643)
+-   The "ROC AUC couldn't be calculated" warning names the model (#643)
 
 # 0.4.0 (2026-10-30)
 

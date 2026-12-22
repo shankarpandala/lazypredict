@@ -139,6 +139,11 @@ Each pipeline was fitted on a DataFrame (NumPy input gets the column names
 pipeline directly when you have NumPy arrays. Calling `fit()` again replaces
 `models` and `errors` with the results of the new run.
 
+`reg.save_models(path)` stores the pipelines and `load_models(path)` restores
+them. Only load directories you trust, because `.joblib` files can run code when
+they are loaded; pass `key=` to both methods to
+[sign and verify the files](forecasting.md#saving-and-loading-models).
+
 Pandas `category`, `string` and `str` columns are encoded as categorical
 features, like `object` columns. `LazyClassifier` rejects continuous targets
 (use `LazyRegressor`) and warns when an integer target has more distinct

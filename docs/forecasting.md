@@ -286,6 +286,24 @@ fcst2.load_models("./my_forecasters")
 forecasts = fcst2.predict(y_history=y_train, horizon=20)
 ```
 
+!!! warning "Only load models you trust"
+
+    `.joblib` files are pickles: loading one can run any code its author put in
+    it. `load_models()` emits a warning unless you pass a key. To detect files
+    that were changed after you saved them, sign them with a secret and keep it
+    outside the models directory:
+
+    ```python
+    import os
+
+    key = os.environ["MODELS_KEY"]
+    fcst.save_models("./my_models", key=key)
+    fcst2.load_models("./my_models", key=key)  # ValueError if unsigned or changed
+    ```
+
+    A key does not make models from someone else safe; it only shows that they
+    were saved by someone who has the key.
+
 ---
 
 ## Visualization

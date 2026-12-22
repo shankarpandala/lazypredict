@@ -26,6 +26,7 @@ DEFAULT_N_JOBS: int = -1
 REMOVED_CLASSIFIERS: FrozenSet[str] = frozenset([
     "ClassifierChain",
     "ComplementNB",
+    "FixedThresholdClassifier",
     "GradientBoostingClassifier",
     "GaussianProcessClassifier",
     "HistGradientBoostingClassifier",
@@ -37,6 +38,9 @@ REMOVED_CLASSIFIERS: FrozenSet[str] = frozenset([
     "OneVsRestClassifier",
     "OutputCodeClassifier",
     "RadiusNeighborsClassifier",
+    "SelfTrainingClassifier",
+    "StackingClassifier",
+    "TunedThresholdClassifierCV",
     "VotingClassifier",
 ])
 

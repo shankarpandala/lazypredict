@@ -105,6 +105,17 @@ except Exception as exc:  # missing, or installed but broken
     PERPETUAL_AVAILABLE = False
     warn_if_broken("perpetual", exc)
 
+# PerpetualBooster itself is not a scikit-learn estimator and defaults to a
+# classification objective; perpetual >= 1.0.35 has a wrapper for each task.
+_PERPETUAL_CLASSIFIER: Any = None
+_PERPETUAL_REGRESSOR: Any = None
+if PERPETUAL_AVAILABLE:
+    try:
+        from perpetual.sklearn import PerpetualClassifier, PerpetualRegressor
+        _PERPETUAL_CLASSIFIER, _PERPETUAL_REGRESSOR = PerpetualClassifier, PerpetualRegressor
+    except ImportError:  # older perpetual
+        _PERPETUAL_CLASSIFIER = _PERPETUAL_REGRESSOR = PerpetualBooster
+
 # Optional InterpretML (EBM)
 try:
     from interpret.glassbox import (
@@ -155,8 +166,8 @@ if _CATBOOST_AVAILABLE:
     CLASSIFIERS.append(("CatBoostClassifier", catboost.CatBoostClassifier))
 
 if PERPETUAL_AVAILABLE:
-    REGRESSORS.append(("PerpetualBooster", PerpetualBooster))
-    CLASSIFIERS.append(("PerpetualBooster", PerpetualBooster))
+    REGRESSORS.append(("PerpetualBooster", _PERPETUAL_REGRESSOR))
+    CLASSIFIERS.append(("PerpetualBooster", _PERPETUAL_CLASSIFIER))
 
 if _INTERPRET_AVAILABLE:
     CLASSIFIERS.append(("ExplainableBoostingClassifier", ExplainableBoostingClassifier))
@@ -165,6 +176,15 @@ if _INTERPRET_AVAILABLE:
 # Backward-compatible aliases for removed_ lists
 removed_classifiers = list(_REMOVED_CLASSIFIERS)
 removed_regressors = list(_REMOVED_REGRESSORS)
+
+
+def _use_perpetual_wrapper(
+    estimators: List[Tuple[str, Any]], wrapper: Any
+) -> List[Tuple[str, Any]]:
+    """Replace a ``PerpetualBooster`` class passed by the user with *wrapper*."""
+    if not PERPETUAL_AVAILABLE:
+        return estimators
+    return [(name, wrapper if cls is PerpetualBooster else cls) for name, cls in estimators]
 
 
 def _weighted_ovr_roc_auc(y_true: Any, proba: np.ndarray, classes: np.ndarray) -> float:
@@ -320,7 +340,9 @@ class LazyClassifier(LazyEstimator):
                 )
 
     def _get_estimator_list(self) -> List[Tuple[str, Any]]:
-        return _resolve_estimators(self.classifiers, CLASSIFIERS, "classifier")
+        return _use_perpetual_wrapper(
+            _resolve_estimators(self.classifiers, CLASSIFIERS, "classifier"), _PERPETUAL_CLASSIFIER
+        )
 
     def _tune_scoring(self) -> str:
         return "balanced_accuracy"
@@ -399,7 +421,10 @@ class LazyClassifier(LazyEstimator):
                 roc_auc = roc_auc_score(y_test, y_pred)
         except Exception as roc_exc:
             if not self.ignore_warnings:
-                logger.warning("ROC AUC couldn't be calculated: %s", roc_exc)
+                logger.warning(
+                    "ROC AUC couldn't be calculated for %s: %s",
+                    type(pipe.steps[-1][1]).__name__, roc_exc,
+                )
 
         return {
             "accuracy": accuracy,
@@ -567,7 +592,9 @@ class LazyRegressor(LazyEstimator):
         return "regressor"
 
     def _get_estimator_list(self) -> List[Tuple[str, Any]]:
-        return _resolve_estimators(self.regressors, REGRESSORS, "regressor")
+        return _use_perpetual_wrapper(
+            _resolve_estimators(self.regressors, REGRESSORS, "regressor"), _PERPETUAL_REGRESSOR
+        )
 
     def _tune_scoring(self) -> str:
         return "r2"

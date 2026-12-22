@@ -117,7 +117,7 @@ models, predictions = clf.fit(X_train, X_test, y_train, y_test)
 **Parameters:**
 - `verbose` (int): 0 for silent, 1 for progress display
 - `ignore_warnings` (bool): Suppress scikit-learn warnings
-- `custom_metric` (callable): Custom evaluation metric
+- `custom_metric` (callable/list): Custom evaluation metric(s), also computed for each CV fold
 - `predictions` (bool): Return prediction DataFrame
 - `classifiers` (str/list): 'all' or list of classifier names
 - `categorical_encoder` (str): Encoding strategy for categorical features
@@ -205,7 +205,7 @@ models, predictions = reg.fit(X_train, X_test, y_train, y_test)
 **Parameters:**
 - `verbose` (int): 0 for silent, 1 for progress display
 - `ignore_warnings` (bool): Suppress scikit-learn warnings
-- `custom_metric` (callable): Custom evaluation metric
+- `custom_metric` (callable/list): Custom evaluation metric(s), also computed for each CV fold
 - `predictions` (bool): Return prediction DataFrame
 - `regressors` (str/list): 'all' or list of regressor names
 - `categorical_encoder` (str): Encoding strategy for categorical features

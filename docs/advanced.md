@@ -61,6 +61,10 @@ clf = LazyClassifier(cv=5, tune=True, tune_top_k=3, tune_rank_by="ROC AUC CV Mea
 Lower is better for RMSE and for metrics named `*_error`, `*_loss` or
 `*_deviance`; higher is better for everything else, including a `custom_metric`.
 
+`tune_metric` sets what the tuning itself maximises: a scikit-learn scorer name
+such as `"roc_auc"` or `"neg_mean_absolute_error"`, or a scorer from
+`make_scorer`. The default is `"balanced_accuracy"` or `"r2"`.
+
 ### Time Series
 
 ```python

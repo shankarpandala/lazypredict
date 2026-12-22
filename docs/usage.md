@@ -92,7 +92,7 @@ All `LazyClassifier`, `LazyRegressor`, and `LazyForecaster` share these options:
 |-----------|------|---------|-------------|
 | `verbose` | int | 0 | Verbosity level (0 = silent) |
 | `ignore_warnings` | bool | True | Suppress per-model errors and warnings |
-| `custom_metric` | callable | None | Extra metric `f(y_true, y_pred)` |
+| `custom_metric` | callable | None | Extra metric `f(y_true, y_pred)`; classifiers and regressors also accept a list, and add `CV Mean`/`CV Std` columns with `cv` |
 | `predictions` | bool | False | Return per-model predictions DataFrame |
 | `random_state` | int | 42 | Random seed |
 | `cv` | int or None | None | Cross-validation folds (≥ 2) |
@@ -105,12 +105,13 @@ Classifier/Regressor-only:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `classifiers` / `regressors` | str or list | `'all'` | Model names (exact, case-sensitive) and/or estimator classes; unknown names raise `ValueError` |
-| `exclude_classifiers` / `exclude_regressors` | str, class or list | None | Models to leave out; unknown names raise `ValueError` |
+| `classifiers` / `regressors` | str or list | `'all'` | Model names (exact, case-sensitive), categories (scikit-learn modules such as `'linear_model'`, `'tree'`, `'svm'`, and `'boosting'`) and/or estimator classes; unknown names raise `ValueError` |
+| `exclude_classifiers` / `exclude_regressors` | str, class or list | None | Models, categories or classes to leave out; unknown names raise `ValueError` |
 | `categorical_encoder` | str | `'onehot'` | Encoder: `'onehot'`, `'ordinal'`, `'target'`, `'binary'` |
 | `tune` | bool | False | Tune top-k models after benchmarking (results in `tuned_scores_`, `tuned_params_`, `tuned_models_`) |
 | `tune_top_k` | int | 5 | Number of models to tune |
 | `tune_rank_by` | str or None | None | Score that ranks the models for `tune_top_k`, e.g. `'ROC AUC'` or `'RMSE CV Mean'` |
+| `tune_metric` | str, callable or None | None | scikit-learn scorer that tuning maximises, e.g. `'roc_auc'` (default: `'balanced_accuracy'` or `'r2'`) |
 | `tune_trials` | int | 50 | Optuna trials per model |
 | `tune_backend` | str | `'optuna'` | Tuning backend: `'optuna'`, `'sklearn'`, `'flaml'` |
 
@@ -130,6 +131,9 @@ models, predictions = reg.fit(X_train, X_test, y_train, y_test)
 
 # Predict with one model (NumPy arrays and DataFrames are both accepted)
 preds = reg.predict(X_test, model_name="RandomForestRegressor")
+
+# Class probabilities (LazyClassifier): a DataFrame with one column per class
+# probabilities = clf.predict_proba(X_test, model_name="RandomForestClassifier")
 
 # The fitted scikit-learn pipelines (preprocessor + estimator), keyed by name
 model_dict = reg.models

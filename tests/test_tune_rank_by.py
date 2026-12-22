@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 from sklearn.datasets import make_classification, make_regression
-from sklearn.metrics import mean_absolute_error
+from sklearn.metrics import make_scorer, mean_absolute_error
 
 from lazypredict.Supervised import LazyClassifier, LazyRegressor
 
@@ -63,3 +63,24 @@ def test_models_without_the_score_come_last():
 def test_unknown_columns_raise_before_training(column):
     with pytest.raises(ValueError, match="tune_rank_by must be one of"):
         LazyRegressor(tune_rank_by=column)
+
+
+@pytest.mark.parametrize("backend", ["sklearn", "optuna", "flaml"])
+@pytest.mark.parametrize("as_callable", [False, True])
+def test_tune_metric_is_the_reported_score(regression, backend, as_callable):
+    if backend != "sklearn":
+        pytest.importorskip(backend)
+    metric = make_scorer(mean_absolute_error, greater_is_better=False) if as_callable else "neg_mean_absolute_error"
+    reg = LazyRegressor(
+        regressors=["KNeighborsRegressor"], tune=True, tune_trials=2, tune_timeout=5,
+        tune_backend=backend, tune_metric=metric,
+    )
+    _tuned(reg, regression)
+    row = reg.tuned_scores_.loc["KNeighborsRegressor"]
+    assert row["Status"] == "tuned"
+    assert row["Best Score"] < 0  # a negated error; R2 is positive here
+
+
+def test_unknown_tune_metric_raises_before_training():
+    with pytest.raises(ValueError, match="not_a_scorer"):
+        LazyRegressor(tune_metric="not_a_scorer")

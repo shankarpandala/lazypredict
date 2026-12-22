@@ -105,3 +105,22 @@ def test_user_defined_classes_can_be_excluded_by_name(binary_data):
 
     clf = LazyClassifier(classifiers=[MyModel, "LinearSVC"], exclude_classifiers="MyModel")
     assert list(clf.fit(*binary_data)[0].index) == ["LinearSVC"]
+
+
+def test_select_and_exclude_categories(binary_data):
+    clf = LazyClassifier(classifiers=["svm", "GaussianNB", "tree"], exclude_classifiers=["tree", "NuSVC"])
+    assert set(clf.fit(*binary_data)[0].index) == {"LinearSVC", "SVC", "GaussianNB"}
+
+
+def test_boosting_category_spans_packages():
+    names = {name for name, _ in LazyRegressor(regressors="boosting")._get_estimator_list()}
+    assert {"AdaBoostRegressor", "GradientBoostingRegressor", "HistGradientBoostingRegressor"} <= names
+    assert "RandomForestRegressor" not in names
+    everything = {name for name, _ in LazyRegressor()._get_estimator_list()}
+    optional = {"XGBRegressor", "LGBMRegressor", "CatBoostRegressor", "PerpetualBooster"}
+    assert optional & everything <= names
+
+
+def test_unknown_category_is_suggested():
+    with pytest.raises(ValueError, match="did you mean 'linear_model'.*Categories:"):
+        LazyClassifier(classifiers="linear_models")._get_estimator_list()

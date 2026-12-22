@@ -86,7 +86,7 @@ def _model_kwargs(model_class: Any, random_state: int, use_gpu: bool = False) ->
     return kwargs
 
 
-def _cv_score(pipe: Any, X_train: Any, y_train: Any, cv: int, scoring: str, n_jobs: int) -> float:
+def _cv_score(pipe: Any, X_train: Any, y_train: Any, cv: int, scoring: Any, n_jobs: int) -> float:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         scores = cross_val_score(
@@ -101,7 +101,7 @@ def tune_supervised_optuna(
     X_train: pd.DataFrame,
     y_train: Any,
     preprocessor: Any,
-    scoring: str,
+    scoring: Any,
     cv: int = 5,
     n_trials: int = 50,
     timeout: Optional[float] = None,
@@ -187,7 +187,7 @@ def tune_supervised_sklearn(
     X_train: pd.DataFrame,
     y_train: Any,
     preprocessor: Any,
-    scoring: str,
+    scoring: Any,
     cv: int = 5,
     n_iter: int = 50,
     random_state: int = 42,
@@ -248,7 +248,7 @@ _FLAML_LEARNERS = {
 }
 
 
-def _flaml_loss(scoring: str):
+def _flaml_loss(scoring: Any):
     """FLAML minimises a loss; wrap a scikit-learn scorer as ``1 - score``."""
     from sklearn.metrics import get_scorer
 
@@ -256,7 +256,7 @@ def _flaml_loss(scoring: str):
 
     def loss(X_val, y_val, estimator, labels, X_train, y_train, *args, **kwargs):
         score = scorer(estimator, X_val, y_val)
-        return 1.0 - score, {scoring: score}
+        return 1.0 - score, {str(scoring): score}
 
     return loss
 
@@ -276,7 +276,7 @@ def tune_supervised_flaml(
     X_train: pd.DataFrame,
     y_train: Any,
     preprocessor: Any,
-    scoring: str,
+    scoring: Any,
     cv: int = 5,
     n_trials: int = 50,
     timeout: Optional[float] = None,
@@ -346,7 +346,7 @@ def tune_top_k(
     X_train: pd.DataFrame,
     y_train: Any,
     preprocessor: Any,
-    scoring: str,
+    scoring: Any,
     top_k: int = 5,
     n_trials: int = 50,
     timeout: Optional[float] = None,
@@ -370,8 +370,8 @@ def tune_top_k(
         Training data.
     preprocessor : ColumnTransformer
         Preprocessor template (cloned for every candidate).
-    scoring : str
-        Scoring metric string (e.g. 'balanced_accuracy', 'r2').
+    scoring : str or callable
+        Scorer name (e.g. 'balanced_accuracy', 'r2') or scorer.
     top_k : int
         Number of top models to tune.
     n_trials : int

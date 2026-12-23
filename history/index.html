@@ -1035,6 +1035,8 @@
     and seconds) instead of being dropped or breaking every model (#632)</li>
 <li><code>tune_timeout</code> also limits <code>tune_backend="sklearn"</code>: no new candidate starts
     after it (#632)</li>
+<li>A model that exceeds <code>timeout</code> is always reported with a <code>TimeoutException</code>,
+    also when scikit-learn catches the interruption and raises another error</li>
 <li>Seasonal period detection is about 2-3x faster, with identical results
     (#636, thanks to dexhunter)</li>
 <li><code>save_models(path, key=...)</code> signs the files and <code>load_models(path, key=...)</code>

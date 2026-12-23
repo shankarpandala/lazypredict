@@ -4,6 +4,8 @@ title: History
 
 # 0.4.1 (unreleased)
 
+-   A rolling window of 1 in `n_rolling` no longer drops every training row of
+    the ML and LSTM/GRU forecasters, which made all of them fail
 -   Models trained on NumPy arrays accept DataFrames after `load_models()`
     and preserve matching `feature_i` names when columns are reordered
 -   `predict()` and `explain()` take `tuned=True` to use `tuned_models_`, with the

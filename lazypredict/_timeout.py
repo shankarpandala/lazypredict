@@ -20,6 +20,8 @@ def time_limit(seconds: Optional[Union[int, float]]) -> Iterator[bool]:
     is only possible on POSIX systems, in the main thread, and when no other
     code (e.g. ``pytest-timeout``) is already using that timer. Code running
     inside a C extension is interrupted once it returns control to Python.
+    Code that catches the exception is not interrupted again, but the timeout
+    is still reported when the block ends.
 
     Yields
     ------
@@ -39,13 +41,29 @@ def time_limit(seconds: Optional[Union[int, float]]) -> Iterator[bool]:
         yield False
         return
 
+    message = f"Timed out after {seconds} seconds"
+    timed_out = False
+
     def _raise_timeout(signum, frame):
-        raise TimeoutException(f"Timed out after {seconds} seconds")
+        nonlocal timed_out
+        timed_out = True
+        raise TimeoutException(message)
 
     previous_handler = signal.signal(signal.SIGALRM, _raise_timeout)
     try:
         signal.setitimer(signal.ITIMER_REAL, float(seconds))  # type: ignore[arg-type]
         yield True
+    except TimeoutException:
+        raise
+    except Exception as exc:
+        # The interrupted code may catch the timeout and fail in another way,
+        # e.g. scikit-learn turns it into an AttributeError inside hasattr().
+        if timed_out:
+            raise TimeoutException(message) from exc
+        raise
+    else:
+        if timed_out:  # caught by the interrupted code, which then finished
+            raise TimeoutException(message)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous_handler)

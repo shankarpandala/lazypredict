@@ -106,3 +106,25 @@ def test_infinite_timeout_trains_every_model():
     assert clf.errors == {}
     if has_alarm:
         assert signal.getsignal(signal.SIGALRM) is previous
+
+
+@posix_only
+@pytest.mark.parametrize("then_fail", [True, False])
+def test_swallowed_timeout_is_still_reported(then_fail):
+    # scikit-learn's available_if turns any exception into an AttributeError, so
+    # a timeout raised inside hasattr() became an unrelated TypeError.
+    with pytest.raises(TimeoutException, match="Timed out after 0.05 seconds"):
+        with time_limit(0.05):
+            try:
+                time.sleep(5)
+            except Exception:
+                if then_fail:
+                    raise TypeError("All estimators should implement fit and transform")
+    assert signal.getitimer(signal.ITIMER_REAL)[0] == 0
+
+
+@posix_only
+def test_errors_before_the_limit_are_not_changed():
+    with pytest.raises(TypeError, match="unrelated"):
+        with time_limit(5):
+            raise TypeError("unrelated")

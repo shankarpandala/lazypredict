@@ -173,8 +173,11 @@ def create_lag_features(
 
     # Rolling statistics (shifted by 1 to avoid data leakage)
     for window in n_rolling:
-        df[f"rolling_mean_{window}"] = df["y"].shift(1).rolling(window).mean()
-        df[f"rolling_std_{window}"] = df["y"].shift(1).rolling(window).std()
+        rolling = df["y"].shift(1).rolling(window)
+        df[f"rolling_mean_{window}"] = rolling.mean()
+        # One value has no sample std (NaN, which would drop every row below);
+        # 0.0 is what next_step_features uses at prediction time.
+        df[f"rolling_std_{window}"] = rolling.std() if window > 1 else 0.0
 
     # First-difference feature
     df["diff_1"] = df["y"].diff().shift(1)

@@ -172,7 +172,9 @@ clf.compare_models(metric="ROC AUC", baseline="LogisticRegression")
 
 The result has the `Difference` from the baseline, the `p-value` of a paired
 t-test corrected for overlapping training sets (Nadeau and Bengio, 2003), and an
-`Adjusted p-value` for the number of models (Holm). A large p-value does not
+`Adjusted p-value` for the number of models (Holm). Rescaling all fold scores
+by the same positive factor changes the units of the means and differences,
+but leaves the p-values unchanged. A large p-value does not
 show that two models are equally good, and picking the best model as the baseline
 from the same scores makes the p-values somewhat optimistic. The score of every
 fold is in `clf.cv_fold_scores_`.

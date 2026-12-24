@@ -4,6 +4,8 @@ title: History
 
 # 0.4.1 (unreleased)
 
+-   `compare_models()` no longer reports a p-value of 1 just because the
+    scores are expressed in small units
 -   Models trained on NumPy arrays accept DataFrames after `load_models()`
     and preserve matching `feature_i` names when columns are reordered
 -   `predict()` and `explain()` take `tuned=True` to use `tuned_models_`, with the

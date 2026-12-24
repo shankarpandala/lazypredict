@@ -29,9 +29,15 @@ def corrected_paired_ttest(scores: np.ndarray, baseline: np.ndarray) -> float:
     k = len(differences)
     if k < 2 or np.isnan(differences).any():
         return float("nan")
+    # The t-statistic is scale invariant. Normalize before squaring so that
+    # small score units do not turn a nonzero variance into zero.
+    scale = np.max(np.abs(differences))
+    if scale == 0:
+        return 1.0
+    differences /= scale
     mean, variance = differences.mean(), differences.var(ddof=1)
-    if np.isclose(variance, 0.0, atol=1e-20):
-        return 1.0 if np.isclose(mean, 0.0) else 0.0
+    if variance == 0:
+        return 0.0
     t = mean / np.sqrt((1 / k + 1 / (k - 1)) * variance)
     return float(2 * stats.t.sf(abs(t), df=k - 1))
 

@@ -4,6 +4,8 @@ title: History
 
 # 0.4.1 (unreleased)
 
+-   Compare forecast observations pairwise when one series is a single-column array and the other is a vector.
+
 -   Models trained on NumPy arrays accept DataFrames after `load_models()`
     and preserve matching `feature_i` names when columns are reordered
 -   `predict()` and `explain()` take `tuned=True` to use `tuned_models_`, with the

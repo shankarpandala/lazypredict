@@ -296,6 +296,8 @@ Output with `lazypredict[timeseries,boost]` installed (seasonal period 12 detect
 | Ridge_TS            | 1.1716 | 1.3883 | 5.7135 | 5.8667 | 1.0617 |    0.5741 |       0.01 |
 | ...                 |    ... |    ... |    ... |    ... |    ... |       ... |        ... |
 
+For a single forecast target, the metrics accept both a vector of shape `(n,)` and a single column of shape `(n, 1)`. The actual and predicted values can use either form.
+
 ### With Exogenous Variables
 
 ```python

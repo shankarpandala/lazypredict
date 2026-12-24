@@ -39,6 +39,18 @@ def test_corrected_ttest_without_variance():
     assert np.isnan(corrected_paired_ttest(same, np.array([0.5, np.nan, 0.7])))
 
 
+def test_corrected_ttest_is_independent_of_score_units():
+    scores = np.array([3., 5., 2., 7.])
+    baseline = np.array([2., 3., 3., 4.])
+    expected = corrected_paired_ttest(scores, baseline)
+    assert 0 < expected < 1
+    assert corrected_paired_ttest(scores * 1e-12, baseline * 1e-12) == pytest.approx(expected)
+
+
+def test_corrected_ttest_with_a_small_constant_difference():
+    assert corrected_paired_ttest(np.full(4, 1e-12), np.zeros(4)) == 0.0
+
+
 def test_holm():
     adjusted = _holm(np.array([0.04, 0.01, np.nan, 0.03]))
     np.testing.assert_allclose(adjusted, [0.06, 0.03, np.nan, 0.06])

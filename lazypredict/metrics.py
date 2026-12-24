@@ -45,6 +45,14 @@ def adjusted_rsquared(r2: float, n: int, p: int) -> float:
 # ---------------------------------------------------------------------------
 
 
+def _forecast_array(values: np.ndarray) -> np.ndarray:
+    """Treat a single target column like a vector without flattening multiple targets."""
+    array = np.asarray(values, dtype=float)
+    if array.ndim == 2 and array.shape[1] == 1:
+        return array[:, 0]
+    return array
+
+
 def mean_absolute_percentage_error(
     y_true: np.ndarray, y_pred: np.ndarray
 ) -> float:
@@ -64,8 +72,8 @@ def mean_absolute_percentage_error(
     float
         MAPE as a percentage (0–100+).
     """
-    y_true = np.asarray(y_true, dtype=float)
-    y_pred = np.asarray(y_pred, dtype=float)
+    y_true = _forecast_array(y_true)
+    y_pred = _forecast_array(y_pred)
     mask = y_true != 0
     if not mask.any():
         return np.inf
@@ -93,8 +101,8 @@ def symmetric_mean_absolute_percentage_error(
     float
         SMAPE as a percentage (0–200).
     """
-    y_true = np.asarray(y_true, dtype=float)
-    y_pred = np.asarray(y_pred, dtype=float)
+    y_true = _forecast_array(y_true)
+    y_pred = _forecast_array(y_pred)
     denominator = np.abs(y_true) + np.abs(y_pred)
     mask = denominator != 0
     if not mask.any():
@@ -140,9 +148,9 @@ def mean_absolute_scaled_error(
     """
     if int(seasonal_period) < 1:
         raise ValueError(f"seasonal_period must be >= 1, got {seasonal_period!r}")
-    y_true = np.asarray(y_true, dtype=float)
-    y_pred = np.asarray(y_pred, dtype=float)
-    y_train = np.asarray(y_train, dtype=float)
+    y_true = _forecast_array(y_true)
+    y_pred = _forecast_array(y_pred)
+    y_train = _forecast_array(y_train)
     if len(y_train) <= seasonal_period:
         seasonal_period = 1
     if len(y_train) < 2:
@@ -178,8 +186,8 @@ def compute_forecast_metrics(
     dict
         Keys: mae, rmse, r_squared, mape, smape, mase.
     """
-    y_true = np.asarray(y_true, dtype=float)
-    y_pred = np.asarray(y_pred, dtype=float)
+    y_true = _forecast_array(y_true)
+    y_pred = _forecast_array(y_pred)
     return {
         "mae": float(mean_absolute_error(y_true, y_pred)),
         "rmse": float(np.sqrt(mean_squared_error(y_true, y_pred))),

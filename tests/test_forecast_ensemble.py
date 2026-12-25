@@ -72,3 +72,14 @@ def test_stacking_does_not_depend_on_the_units_of_the_series(series):
     in_units = _fit(y_train, y_test).ensemble("stacking")
     in_thousands = _fit(y_train / 1000, y_test / 1000).ensemble("stacking")
     assert np.allclose(in_thousands * 1000, in_units, rtol=1e-6)
+
+
+def test_weighted_average_handles_nan_and_infinite_scores():
+    from lazypredict.ensemble import ensemble_weighted_average
+
+    preds = {"m1": np.array([1.0, 2.0]), "m2": np.array([3.0, 4.0])}
+    out_nan = ensemble_weighted_average(preds, {"m1": 0.5, "m2": float("nan")})
+    np.testing.assert_allclose(out_nan, preds["m1"])
+
+    out_inf = ensemble_weighted_average(preds, {"m1": float("inf"), "m2": float("inf")})
+    np.testing.assert_allclose(out_inf, np.array([2.0, 3.0]))

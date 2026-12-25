@@ -55,12 +55,20 @@ def ensemble_weighted_average(
 
     names = list(predictions.keys())
     arrays = np.array([predictions[n] for n in names])
-    error_vals = np.array([scores.get(n, 1.0) for n in names])
+    error_vals = np.array([scores.get(n, 1.0) for n in names], dtype=float)
 
-    # Inverse error weights (add epsilon to avoid division by zero)
+    # Inverse error weights; ignore non-finite errors and fall back to uniform
+    # weighting when no model has a finite error score.
     eps = 1e-10
-    inv_errors = 1.0 / (error_vals + eps)
-    weights = inv_errors / inv_errors.sum()
+    valid = np.isfinite(error_vals)
+    inv_errors = np.zeros(len(names), dtype=float)
+    if valid.any():
+        inv_errors[valid] = 1.0 / (np.maximum(error_vals[valid], 0.0) + eps)
+    total = inv_errors.sum()
+    if total <= 0.0 or not np.isfinite(total):
+        weights = np.full(len(names), 1.0 / len(names), dtype=float)
+    else:
+        weights = inv_errors / total
 
     return np.average(arrays, axis=0, weights=weights)
 

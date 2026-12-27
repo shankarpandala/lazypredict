@@ -41,6 +41,8 @@ title: History
 -   Google TabFM is available as `"TabFM"` with the `tabfm` extra. It is never
     part of `"all"`, because its pretrained weights are licensed for
     non-commercial use only (#573)
+-   Adjusted R-squared cross-validation summaries use each validation fold's
+    size when the training sample count is not divisible by `cv`
 
 # 0.4.0 (2026-10-30)
 

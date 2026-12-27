@@ -747,10 +747,11 @@ class LazyRegressor(LazyEstimator):
         self, cv_results: Dict[str, Any], X_train: pd.DataFrame
     ) -> Dict[str, Optional[float]]:
         rmse_cv = np.sqrt(-cv_results["test_neg_mean_squared_error"])
-        fold_size = X_train.shape[0] // self.cv  # observations in each validation fold
+        fold_size, remainder = divmod(X_train.shape[0], self.cv)
+        # KFold gives the first remainder validation folds one extra observation.
         adj_r2_cv = [
-            adjusted_rsquared(r2, fold_size, X_train.shape[1])
-            for r2 in cv_results["test_r2"]
+            adjusted_rsquared(r2, fold_size + (fold < remainder), X_train.shape[1])
+            for fold, r2 in enumerate(cv_results["test_r2"])
         ]
         return {
             "R-Squared CV Mean": cv_results["test_r2"].mean(),
